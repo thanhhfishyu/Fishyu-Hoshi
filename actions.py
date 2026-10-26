@@ -1,0 +1,233 @@
+"""Thực hiện thao tác chuột / bàn phím, LUÔN giới hạn trong vùng đã chọn."""
+from __future__ import annotations
+
+import math
+import random
+import threading
+import time
+
+from typing_sim import char_delays
+import winutil
+
+
+class OutOfRegion(Exception):
+    pass
+
+
+class Stopped(Exception):
+    pass
+
+
+# Chỉ cho phép các phím "an toàn" — không có Alt+Tab, Win, Alt+F4, Ctrl+W...
+ALLOWED_KEYS = {
+    "enter", "tab", "backspace", "delete", "space", "esc",
+    "up", "down", "left", "right", "page_up", "page_down", "home", "end",
+    "ctrl+a", "shift+tab", "ctrl+home", "ctrl+end",
+}
+KEY_ALIASES = {"return": "enter", "escape": "esc", "pageup": "page_up",
+               "pagedown": "page_down", "arrowup": "up", "arrowdown": "down",
+               "arrowleft": "left", "arrowright": "right", "del": "delete"}
+
+
+def normalize_key(name: str) -> str:
+    k = name.strip().lower().replace(" ", "")
+    parts = [KEY_ALIASES.get(p, p) for p in k.split("+")]
+    return "+".join(parts)
+
+
+def norm_to_screen(region, nx: float, ny: float, margin: int = 2) -> tuple[int, int]:
+    """Đổi toạ độ 0-1000 của ảnh sang pixel màn hình; chặn nếu nằm ngoài vùng."""
+    if not (0 <= nx <= 1000 and 0 <= ny <= 1000):
+        raise OutOfRegion(f"toạ độ ({nx}, {ny}) nằm ngoài vùng")
+    left, top, w, h = region
+    x = left + round(nx / 1000 * w)
+    y = top + round(ny / 1000 * h)
+    x = min(max(x, left + margin), left + w - 1 - margin)
+    y = min(max(y, top + margin), top + h - 1 - margin)
+    return x, y
+
+
+class Executor:
+    def __init__(self, region, stop_event: threading.Event, wpm_min: int, wpm_max: int, log,
+                 fast: bool = False):
+        from pynput.keyboard import Controller as KB, Key
+        from pynput.mouse import Button, Controller as MS
+
+        self.region = region
+        self.stop = stop_event
+        self.wpm = (wpm_min, wpm_max)
+        self.log = log
+        self.kb, self.ms = KB(), MS()
+        self.Key, self.Button = Key, Button
+        self.rng = random.Random()
+        self.fast = fast
+
+    # ------------------------------------------------------------ helpers
+    def _check(self):
+        if self.stop.is_set():
+            raise Stopped()
+
+    def _sleep(self, s: float):
+        end = time.time() + s
+        while time.time() < end:
+            self._check()
+            time.sleep(min(0.05, max(0, end - time.time())))
+
+    def center(self) -> tuple[int, int]:
+        left, top, w, h = self.region
+        return left + w // 2, top + h // 2
+
+    def _move_raw(self, x: int, y: int):
+        if winutil.IS_WIN:
+            winutil.mouse_move_abs(x, y)
+        else:
+            self.ms.position = (x, y)
+
+    def _left(self, down: bool):
+        if winutil.IS_WIN:
+            winutil.mouse_left(down)
+        elif down:
+            self.ms.press(self.Button.left)
+        else:
+            self.ms.release(self.Button.left)
+
+    def move_to(self, x: int, y: int, slow: bool = False):
+        """Di chuột theo đường cong mượt, tốc độ thay đổi như tay người."""
+        sx, sy = self.ms.position
+        dist = math.hypot(x - sx, y - sy)
+        steps = max(8, min(45, int(dist / 18)))
+        if self.fast and not slow:
+            steps = max(5, min(20, int(dist / 40)))
+        if slow:  # khi đang kéo: nhiều bước hơn để trang kịp nhận dragover
+            steps = max(25, min(90, int(dist / 8)))
+        # điểm điều khiển lệch nhẹ khỏi đường thẳng
+        cx = (sx + x) / 2 + self.rng.uniform(-0.15, 0.15) * dist
+        cy = (sy + y) / 2 + self.rng.uniform(-0.15, 0.15) * dist
+        for i in range(1, steps + 1):
+            self._check()
+            t = i / steps
+            t = t * t * (3 - 2 * t)  # ease in-out
+            px = (1 - t) ** 2 * sx + 2 * (1 - t) * t * cx + t ** 2 * x
+            py = (1 - t) ** 2 * sy + 2 * (1 - t) * t * cy + t ** 2 * y
+            self._move_raw(round(px), round(py))
+            time.sleep(self.rng.uniform(0.012, 0.025) if slow else self.rng.uniform(0.006, 0.014))
+        self._move_raw(x, y)
+
+    def drag(self, nx1, ny1, nx2, ny2):
+        """Nhấn giữ ở điểm nguồn, kéo từ từ tới điểm đích, rung nhẹ rồi thả.
+        Hoạt động với kéo thả HTML5, thư viện kéo thả JS (SortableJS, dnd-kit...) và thanh trượt."""
+        x1, y1 = norm_to_screen(self.region, nx1, ny1)
+        x2, y2 = norm_to_screen(self.region, nx2, ny2)
+        self.move_to(x1, y1)
+        self._sleep(self.rng.uniform(0.12, 0.25))
+        self._left(True)
+        try:
+            self._sleep(self.rng.uniform(0.2, 0.35))   # giữ chuột một chút để trang nhận "bắt đầu kéo"
+            for d in (3, 6, 10):                          # vượt ngưỡng kéo của trình duyệt
+                self._move_raw(x1 + d, y1 + d // 2)
+                time.sleep(0.04)
+            self.move_to(x2, y2, slow=True)
+            for d in (3, -3, 2, 0):                       # rê trên đích để kích hoạt dragover
+                self._move_raw(x2 + d, y2 + (d // 2))
+                time.sleep(0.06)
+            self._sleep(self.rng.uniform(0.15, 0.3))
+        finally:
+            self._left(False)                             # luôn nhả chuột kể cả khi bị dừng
+        self._sleep(0.2)
+
+    # ------------------------------------------------------------ actions
+    def click(self, nx, ny, double=False, right=False):
+        x, y = norm_to_screen(self.region, nx, ny)
+        self.move_to(x, y)
+        self._sleep(self.rng.uniform(0.03, 0.08) if self.fast else self.rng.uniform(0.06, 0.18))
+        btn = self.Button.right if right else self.Button.left
+        self.ms.click(btn, 2 if double else 1)
+
+    def scroll(self, nx, ny, direction: str, amount: int):
+        x, y = norm_to_screen(self.region, nx, ny)
+        self.move_to(x, y)
+        amount = max(1, min(int(amount or 3), 15))
+        dy = -1 if direction == "down" else 1
+        for _ in range(amount):
+            self._check()
+            self.ms.scroll(0, dy)
+            time.sleep(self.rng.uniform(0.04, 0.09))
+
+    def _ensure_focus(self):
+        cx, cy = self.center()
+        if not winutil.foreground_is_window_at(cx, cy):
+            raise OutOfRegion("Cửa sổ đang nhận bàn phím không phải cửa sổ trong vùng — bỏ qua để an toàn")
+
+    def key(self, name: str):
+        k = normalize_key(name)
+        if k not in ALLOWED_KEYS:
+            raise OutOfRegion(f"phím '{name}' không được phép")
+        self._ensure_focus()
+        parts = k.split("+")
+        mods = [getattr(self.Key, "ctrl" if p == "ctrl" else p) for p in parts[:-1]]
+        last = parts[-1]
+        main = getattr(self.Key, last) if hasattr(self.Key, last) else last
+        for m in mods:
+            self.kb.press(m)
+        try:
+            self.kb.press(main)
+            time.sleep(self.rng.uniform(0.04, 0.09))
+            self.kb.release(main)
+        finally:
+            for m in reversed(mods):
+                self.kb.release(m)
+
+    def type_text(self, text: str):
+        """Gõ từng ký tự với nhịp tự nhiên (hỗ trợ tiếng Việt có dấu qua Unicode)."""
+        self._ensure_focus()
+        text = text.replace("\r\n", "\n")
+        delays = char_delays(text, *self.wpm, rng=self.rng)
+        cx, cy = self.center()
+        for i, (ch, d) in enumerate(zip(text, delays)):
+            self._sleep(d)
+            if i % 40 == 0 and not winutil.foreground_is_window_at(cx, cy):
+                raise OutOfRegion("Cửa sổ mất focus giữa chừng — dừng gõ")
+            if ch == "\n":
+                self.kb.press(self.Key.enter)
+                self.kb.release(self.Key.enter)
+            elif ch == "\t":
+                self.kb.press(self.Key.tab)
+                self.kb.release(self.Key.tab)
+            else:
+                self.kb.type(ch)
+
+    def run(self, action: dict) -> str:
+        """Thực hiện 1 action do model trả về. Trả về mô tả ngắn để ghi log."""
+        self._check()
+        t = str(action.get("type", "")).lower()
+        if t in ("click", "double_click", "right_click"):
+            self.click(float(action["x"]), float(action["y"]),
+                       double=(t == "double_click"), right=(t == "right_click"))
+            return f"{t} ({action['x']},{action['y']}) {action.get('label', '')}".strip()
+        if t == "drag":
+            tx = action.get("to_x", action.get("x2"))
+            ty = action.get("to_y", action.get("y2"))
+            if tx is None or ty is None:
+                raise ValueError("drag thiếu điểm đích to_x/to_y")
+            self.drag(float(action["x"]), float(action["y"]), float(tx), float(ty))
+            return (f"drag ({action['x']},{action['y']}) → ({tx},{ty}) "
+                    f"{action.get('label', '')}").strip()
+        if t == "type":
+            text = str(action.get("text", ""))
+            self.type_text(text)
+            preview = text[:60].replace("\n", " ")
+            return f"type {len(text)} ký tự: \"{preview}{'…' if len(text) > 60 else ''}\""
+        if t == "key":
+            self.key(str(action.get("key", "")))
+            return f"key {action.get('key')}"
+        if t == "scroll":
+            x = float(action.get("x", 500))
+            y = float(action.get("y", 500))
+            self.scroll(x, y, str(action.get("direction", "down")).lower(),
+                        int(action.get("amount", 3)))
+            return f"scroll {action.get('direction', 'down')} x{action.get('amount', 3)}"
+        if t == "wait":
+            s = max(0.0, min(float(action.get("seconds", 1)), 15.0))
+            self._sleep(s)
+            return f"wait {s:.0f}s"
+        raise ValueError(f"không biết action '{t}'")
