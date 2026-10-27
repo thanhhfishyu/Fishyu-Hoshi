@@ -31,6 +31,7 @@ import updates  # noqa: E402
 from agent import Agent  # noqa: E402
 from approve import ApprovalDialog  # noqa: E402
 from companion_page import CompanionMixin  # noqa: E402
+from voice_ui import VoiceMixin  # noqa: E402
 from look import LookMixin  # noqa: E402
 from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
@@ -75,20 +76,21 @@ NUMERIC = {
     "max_steps": (int, 10, 5000), "max_pages": (int, 1, 999), "max_restarts": (int, 1, 20),
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
     "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
-    "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60),
+    "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60), "voice_rate": (int, -50, 50),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
          "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
-         "remind_water", "remind_sleep", "focus_auto_break"]
-STRINGS = ["user_name", "assistant_name", "assistant_pronouns"]
+         "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
+         "voice_autosend"]
+STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin, CompanionMixin):
+class App(LookMixin, CompanionMixin, VoiceMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -123,6 +125,7 @@ class App(LookMixin, CompanionMixin):
         self.pet = DesktopPet(self)
         self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
         self._init_companion()
+        self._init_voice()
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
@@ -357,6 +360,8 @@ class App(LookMixin, CompanionMixin):
         ttk.Checkbutton(comp, text="Gửi kèm ảnh vùng làm việc để bạn ấy nhìn thấy màn hình",
                         variable=self.v_chat_img, style="Card.TCheckbutton"
                         ).grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.btn_mic = ttk.Button(comp, text="●  Nói", style="Ghost.TButton", command=self._toggle_mic)
+        self.btn_mic.grid(row=1, column=1, sticky="e", pady=(8, 0), padx=(0, 8))
         self.btn_send = ttk.Button(comp, text="Gửi  ➤", style="Accent.TButton", command=self._send_chat)
         self.btn_send.grid(row=1, column=2, sticky="e", pady=(8, 0))
 
@@ -569,6 +574,8 @@ class App(LookMixin, CompanionMixin):
                    hold=4.0)
         if self.pet.visible and not winutil.app_is_foreground(self.root):
             self.pet.say(reply)
+        if not error:
+            self._speak(reply)
         self._set_base_mood()
         if self.cfg.notify_chat and not winutil.app_is_foreground(self.root):
             actions = [("Mở trò chuyện", lambda: (self._bring_to_front(), self.show_page("chat")))]
@@ -1072,6 +1079,7 @@ class App(LookMixin, CompanionMixin):
         self._check(act, 8, "Chế độ nhanh (rút ngắn thời gian chờ giữa các thao tác)", "fast_mode")
         self._check(act, 9, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
         self._check(act, 10, "Tự khởi động lại khi bị kẹt", "auto_restart")
+        self._check(act, 11, "Đọc cấu trúc giao diện của app (UI Automation) để bấm / điền chính xác hơn", "use_uia")
 
         pt = card(body, self.theme)
         pt.outer.pack(fill="x", pady=(0, 12))
@@ -1088,6 +1096,8 @@ class App(LookMixin, CompanionMixin):
         self._check(pt, 6, "Nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc bạn gõ, không biết gõ gì)", "pet_watch_keys")
         ttk.Button(pt, text="Gọi nhân vật về góc màn hình", style="Ghost.TButton",
                    command=self.pet.come_home).grid(row=7, column=0, sticky="w", pady=(8, 0))
+
+        self._voice_card(body)
 
         nt = card(body, self.theme)
         nt.outer.pack(fill="x", pady=(0, 12))
@@ -1905,6 +1915,8 @@ class App(LookMixin, CompanionMixin):
         self.tasks.save()
         self.stats.save()
         self.activity.save(force=True)
+        self.speaker.stop()
+        self.recorder.cancel()
         self.notifier.clear()
         self.panel.destroy()
         self.pet.destroy()

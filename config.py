@@ -122,6 +122,14 @@ class Config:
     long_break_minutes: int = 15
     focus_auto_break: bool = True       # hết lượt tập trung thì tự đếm giờ nghỉ
 
+    # ---- 2.3: giọng nói
+    voice_enabled: bool = False         # đọc to câu trả lời của trợ lý
+    voice_name: str = "vi-VN-HoaiMyNeural"
+    voice_rate: int = 0                 # % nhanh / chậm hơn, -50..50
+    voice_nudges: bool = True           # đọc cả lời nhắc / hỏi thăm của nhân vật
+    voice_autosend: bool = False        # nói xong thì gửi luôn (không cần bấm Gửi)
+    stt_model: str = ""                 # model chuyển giọng nói thành chữ cho API kiểu OpenAI (trống = tự chọn)
+
     @classmethod
     def load(cls) -> "Config":
         try:
