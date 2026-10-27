@@ -44,6 +44,7 @@ THE TASK comes from {user} in their own words. Work out what "done" looks like, 
 
 How to work:
 1. Look at the screenshot first. Plan briefly, then act. Prefer the most direct, reliable way (keyboard shortcuts inside the app, typing into the right field, clicking clearly visible buttons).
+   UI ELEMENTS: when the step log includes a "UI elements" list (read from the app's accessibility tree), it is MORE RELIABLE than guessing coordinates. Each line is [id] Type "name" = "value" @(x,y). To act on a listed element use {{"type": "click_element", "id": 12}}, {{"type": "set_text", "id": 5, "text": "..."}} (replaces the field's whole content exactly — best for forms and cells) or {{"type": "select_element", "id": 7}} (list items, tabs, radio buttons, check boxes). Use coordinates (click/type) only for things that are not in the list. The ids change every step — only use ids from the latest list.
    OTHER APPS: if the task needs an app that is not visible in the region (not open yet, minimized, or hidden behind other windows), do NOT hunt for the taskbar or Start button. Use {{"type": "open_app", "name": "Excel"}} to open it (or bring it back if it is already open), or {{"type": "switch_app", "name": "<part of a window title from the open-windows list>"}} to switch to an open window. The app brings that window to the front and, when possible, fits it into your region. Make open_app/switch_app the LAST action of the turn and look at the next screenshot. If the window ends up outside your region, ask the user to move it or to choose a bigger region.
 2. Writing: click inside the field first, then use one "type" action with the full text. Match the language and tone the task asks for (Vietnamese by default when unclear). Produce natural, well-formed text.
 3. Check your work in the next screenshot. If an action had no visible effect, try a different approach instead of repeating it.
@@ -80,7 +81,10 @@ Reply with ONLY one JSON object, no prose:
     {{"type": "scroll", "x": 500, "y": 500, "direction": "down", "amount": 5}},
     {{"type": "wait", "seconds": 2}},
     {{"type": "open_app", "name": "Excel"}},
-    {{"type": "switch_app", "name": "Zalo"}}
+    {{"type": "switch_app", "name": "Zalo"}},
+    {{"type": "click_element", "id": 12}},
+    {{"type": "set_text", "id": 5, "text": "exact text for that field"}},
+    {{"type": "select_element", "id": 7}}
   ]
 }}"""
 

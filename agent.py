@@ -59,6 +59,7 @@ class Agent(threading.Thread):
         self._answers: queue.Queue[str] = queue.Queue()
         self.waiting_question = ""
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
+        self._elements_text = ""
 
     # ------------------------------------------------------------------ điều khiển từ giao diện
     def stop(self):
@@ -125,8 +126,10 @@ class Agent(threading.Thread):
     # ------------------------------------------------------------------ chạy
     def run(self):
         status, reason = "stopped", "kết thúc"
+        import uia
         try:
-            status, reason = self._supervise()
+            with uia.ThreadInit():  # UI Automation cần khởi tạo COM trong luồng này
+                status, reason = self._supervise()
         except Stopped:
             status, reason = "stopped", "đã dừng theo yêu cầu"
         except QuotaError as e:
@@ -321,6 +324,10 @@ class Agent(threading.Thread):
         if self.memory.strip():
             lines.append("What you know about the user (preferences to respect while working):")
             lines.append(self.memory.strip())
+        if self._elements_text:
+            lines.append("UI elements in your region (from the accessibility tree; prefer click_element / set_text / "
+                         "select_element with these ids):")
+            lines.append(self._elements_text)
         if self.ex.allow_apps and getattr(self.cfg, "share_window_list", True):
             import apps
             wins = apps.window_summary()
@@ -332,6 +339,26 @@ class Agent(threading.Thread):
                   "Step log (oldest first):"]
         lines.extend(history or ["(empty — this is the first step)"])
         return "\n".join(lines)
+
+    def _read_elements(self) -> None:
+        """Đọc phần tử giao diện của cửa sổ trong vùng (nếu bật và app hỗ trợ)."""
+        self._elements_text = ""
+        self.ex.elements = {}
+        if not getattr(self.cfg, "use_uia", True):
+            return
+        import uia
+        if not uia.available():
+            return
+        t0 = time.time()
+        try:
+            els = uia.snapshot(self.region, self.ex.focus_point)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"   (không đọc được cấu trúc giao diện: {e})")
+            return
+        self.ex.elements = {e.id: e for e in els}
+        self._elements_text = uia.describe(els, self.region)
+        if els:
+            self.log(f"   ⌁ đọc được {len(els)} phần tử giao diện ({time.time() - t0:.1f}s)")
 
     def _loop_general(self, note: str) -> tuple[str, str]:
         cfg = self.cfg
@@ -353,6 +380,7 @@ class Agent(threading.Thread):
             if unchanged_streak >= 6:
                 raise Stuck("màn hình không đổi sau 6 bước")
 
+            self._read_elements()
             t0 = time.time()
             try:
                 data = self._call_model(system, self._general_user_text(changed, list(history)), img)

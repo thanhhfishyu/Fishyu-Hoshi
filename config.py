@@ -98,6 +98,7 @@ class Config:
     check_updates: bool = True
     last_update_check: str = ""
     shortcut_offered: bool = False
+    use_uia: bool = True                # Việc chung: đọc cấu trúc giao diện (UI Automation) để bấm chính xác
 
     # ---- 2.2: nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không

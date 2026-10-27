@@ -2,3 +2,7 @@ requests>=2.31
 mss>=9.0
 pillow>=10.0
 pynput>=1.7.7
+uiautomation>=2.0.20; sys_platform == "win32"
+openpyxl>=3.1
+python-docx>=1.1
+edge-tts>=7.0
