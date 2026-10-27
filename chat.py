@@ -64,25 +64,45 @@ class ChatStore:
         return "\n".join(lines)
 
 
-def build_request(store: ChatStore, cfg, tasks_summary: str) -> tuple[str, str]:
+MOODS = {"happy", "think", "sad", "talk", "wave", "ask", "work", "idle"}
+
+
+def build_request(store: ChatStore, cfg, tasks_summary: str, memory: str = "") -> tuple[str, str]:
     """(system, user_text) cho lượt trả lời tiếp theo. Tin cuối trong store là của người dùng."""
     now = dt.datetime.now().strftime("%A %d/%m/%Y %H:%M")
-    system = chat_prompt(cfg.assistant_name, cfg.user_name, cfg.persona, tasks_summary, now)
+    system = chat_prompt(cfg, tasks_summary, now, memory)
     history = store.transcript(cfg.user_name, cfg.assistant_name)
     user_text = ("Conversation so far (oldest first). Reply to the LAST message from the user.\n\n"
                  + history)
     return system, user_text
 
 
-def parse_reply(raw: str) -> tuple[str, dict | None]:
-    """Đọc JSON trả lời. Model trả chữ thường (không JSON) thì dùng nguyên văn."""
+def parse_reply_full(raw: str) -> dict:
+    """Đọc JSON trả lời: {reply, task, remember, mood}. Model trả chữ thường thì dùng nguyên văn."""
     try:
         data = extract_json(raw)
     except LLMError:
         text = (raw or "").strip()
         if not text:
             raise
-        return text, None
+        return {"reply": text, "task": None, "remember": [], "mood": "talk"}
+    reply, task = _reply_and_task(data)
+    remember = data.get("remember") or []
+    if isinstance(remember, str):
+        remember = [remember]
+    remember = [str(x).strip() for x in remember if isinstance(x, (str, int, float)) and str(x).strip()][:5]
+    mood = str(data.get("mood") or "talk").strip().lower()
+    return {"reply": reply, "task": task, "remember": remember,
+            "mood": mood if mood in MOODS else "talk"}
+
+
+def parse_reply(raw: str) -> tuple[str, dict | None]:
+    """(reply, task) — giữ cho mã cũ."""
+    d = parse_reply_full(raw)
+    return d["reply"], d["task"]
+
+
+def _reply_and_task(data: dict) -> tuple[str, dict | None]:
     reply = str(data.get("reply") or "").strip()
     task = data.get("task")
     if isinstance(task, dict) and str(task.get("title") or "").strip():
