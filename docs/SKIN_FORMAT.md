@@ -17,6 +17,8 @@ icon.png             icon app 256×256 — cửa sổ, taskbar, lối tắt khi 
 preview.png          ảnh xem trước (tuỳ chọn)
 idle/00.png 01.png … trạng thái "đứng chờ" — BẮT BUỘC
 talk/  think/  work/  happy/  sad/  ask/  sleep/  wave/
+walk/  climb/  fall/  drag/  type/  sit/      ← nhân vật nổi trên màn hình (chế độ Chill), tuỳ chọn
+khung_can_chinh.png  tong_quan_trang_thai.png  ← chỉ có trong gói mẫu, để tham khảo khi vẽ
 ```
 
 File `.fishyu` chỉ là file **.zip đổi đuôi**. Nén cả thư mục hay nén phần bên trong đều được — app tự tìm
@@ -37,6 +39,26 @@ File `.fishyu` chỉ là file **.zip đổi đuôi**. Nén cả thư mục hay n
 | `sleep` | rảnh hơn 10 phút |
 | `wave` | chào khi mở app / khi vừa đổi nhân vật |
 
+### Trạng thái của nhân vật nổi (chế độ Chill) — đều tuỳ chọn
+
+| Tên | Khi nào hiện | Thiếu thì dùng |
+|---|---|---|
+| `walk` | đi / chạy theo chuột trên mặt đất hoặc thanh tiêu đề cửa sổ | `idle` |
+| `climb` | leo lên cạnh cửa sổ khi chuột ở trên cao | `walk` → `idle` |
+| `fall` | rơi xuống (bước khỏi mép, bị thả ra, cửa sổ biến mất) | `drag` → `idle` |
+| `drag` | bị bạn nhấc lên bằng chuột | `fall` → `idle` |
+| `type` | nhìn xuống bàn phím khi bạn đang gõ | `work` → `idle` |
+| `sit` | ngồi nghỉ khi chuột đứng yên một lúc | `idle` |
+
+Nhân vật nổi dùng thêm `sleep` (rảnh lâu), `wave` (vừa hiện ra), `happy` / `sad` (khi Fishyu làm xong / bị kẹt việc),
+`talk` (khi nói bong bóng).
+
+### Hướng mặt
+Chỉ cần vẽ nhân vật quay về **một** phía; khi đi về phía ngược lại app tự lật ảnh. Khai báo phía đã vẽ trong
+`character.facing` (`"left"` hoặc `"right"`, mặc định `"right"`). Chú cá mẫu quay sang trái.
+Với `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới (app lật ảnh để mặt nhân vật
+luôn hướng vào cạnh cửa sổ đang leo).
+
 ## Quy tắc vẽ (để thay nhân vật không bị lệch)
 
 - **PNG nền trong suốt, 512×512 px** cho mọi khung (1024×1024 cũng được, miễn mọi khung cùng kích thước).
@@ -45,6 +67,8 @@ File `.fishyu` chỉ là file **.zip đổi đuôi**. Nén cả thư mục hay n
 - Mỗi trạng thái **6–16 khung**, đặt tên theo thứ tự (`00.png`, `01.png`, … — app sắp xếp theo số, nên
   `2.png` đứng trước `10.png`). Tối đa 120 khung mỗi trạng thái.
 - Khung cuối nối mượt về khung đầu để lặp không bị giật.
+- Nhân vật nổi trên màn hình làm nền trong suốt bằng cách bỏ các điểm ảnh gần như trong suốt (độ mờ dưới ~43%),
+  nên **viền nhân vật nên rõ nét, tránh vùng mờ loang rộng** (bóng đổ mờ, hào quang mờ sẽ bị cắt).
 
 ### Mẹo với Figma
 Mỗi khung là một Frame 512×512, nền trong suốt, đặt tên layer `idle/00`, `idle/01`, `talk/00`…
@@ -64,6 +88,7 @@ Chọn tất cả → Export **PNG 1x**: Figma tự tạo thư mục theo phần
   "icon": "icon.png",
   "character": {
     "fps": 8,
+    "facing": "right",
     "states": {
       "idle":  {"frames": "idle", "fps": 8},
       "talk":  {"sheet": "talk.png", "columns": 6, "rows": 1, "fps": 10},
@@ -97,6 +122,7 @@ Chọn tất cả → Export **PNG 1x**: Figma tự tạo thư mục theo phần
 | `"frames": "idle"` hoặc `"idle/*.png"` | thư mục / mẫu tên các file PNG |
 | `"sheet": "talk.png", "columns": 6, "rows": 1, "count": 6` | một ảnh spritesheet chia lưới đều (`count` khi ô cuối để trống) |
 | `"gif": "think.gif"` | một GIF hoặc WebP động |
+| `character.facing` | nhân vật trong ảnh quay mặt sang `"left"` hay `"right"` |
 | `fps` | khung mỗi giây (1–60), mặc định 8 |
 | `loop` / `next` | `loop: false` chạy một lần rồi chuyển sang trạng thái `next` (mặc định `idle`) |
 | `theme.colors` | màu dùng cho cả sáng và tối; `theme.light` / `theme.dark` ghi đè riêng từng chế độ |

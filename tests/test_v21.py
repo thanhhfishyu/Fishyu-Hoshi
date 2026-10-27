@@ -107,7 +107,7 @@ class SkinTests(unittest.TestCase):
 
     def test_builtin_has_all_states(self):
         sk = skins.builtin()
-        self.assertEqual(set(sk.states), set(skins.STATE_NAMES))
+        self.assertEqual(set(sk.states), set(skins.ALL_STATES))
         frs, spec = sk.frames("talk")
         self.assertGreater(len(frs), 4)
         self.assertEqual(frs[0].size, (512, 512))
