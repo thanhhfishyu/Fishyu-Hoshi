@@ -119,8 +119,14 @@ class Toast:
 
         head = tk.Frame(content, bg=c["surface"])
         head.pack(fill="x")
-        tk.Label(head, text=icon, bg=c[soft_key], fg=accent, font=t.fonts["bold"], width=2
-                 ).pack(side="left", padx=(0, 8))
+        avatar = mgr.get_avatar() if kind in ("chat", "question", "info") and mgr.get_avatar else None
+        if avatar is not None:  # mặt nhân vật của gói giao diện
+            al = tk.Label(head, image=avatar, bg=c["surface"], bd=0)
+            al.image = avatar
+            al.pack(side="left", padx=(0, 8))
+        else:
+            tk.Label(head, text=icon, bg=c[soft_key], fg=accent, font=t.fonts["bold"], width=2
+                     ).pack(side="left", padx=(0, 8))
         tk.Label(head, text=title, bg=c["surface"], fg=c["text"], font=t.fonts["bold"],
                  anchor="w", justify="left", wraplength=self.WIDTH - 120).pack(side="left", fill="x", expand=True)
         close = tk.Label(head, text="✕", bg=c["surface"], fg=c["faint"], cursor="hand2", padx=4)
@@ -189,7 +195,8 @@ class Toast:
         win.deiconify()
         win.update_idletasks()
         winutil.make_no_activate(win)
-        winutil.exclude_from_capture(win)
+        if self.mgr.capture_active():  # chỉ ẩn khỏi ảnh chụp khi AI đang nhìn màn hình
+            winutil.exclude_from_capture(win)
         # nếu Windows vẫn trao focus cho thông báo thì trả lại cửa sổ cũ (trừ câu hỏi)
         if prev_fg and winutil.foreground_hwnd() != prev_fg and not self.ask:
             winutil.set_foreground(prev_fg)
@@ -264,9 +271,11 @@ class Notifier:
     MAX_VISIBLE = 4
 
     def __init__(self, root: tk.Tk, theme: Theme, get_cfg, get_avoid, input_busy: threading.Event,
-                 on_open: Callable[[], None]):
+                 on_open: Callable[[], None], get_avatar: Callable[[], object] | None = None):
         self.root, self.theme = root, theme
         self.get_cfg, self.get_avoid = get_cfg, get_avoid
+        self.get_avatar = get_avatar
+        self.capture_active: Callable[[], bool] = lambda: True
         self.input_busy = input_busy
         self.on_open = on_open
         self.visible: list[Toast] = []
