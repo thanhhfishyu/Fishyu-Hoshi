@@ -105,3 +105,137 @@ def foreground_is_window_at(x: int, y: int) -> bool:
     fg = u.GetForegroundWindow()
     fg_root = u.GetAncestor(fg, 2) if fg else 0
     return bool(fg_root) and fg_root == root_at(x, y)
+
+
+# ------------------------------------------------------------------ màn hình & cửa sổ nổi (2.x)
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", _RECT),
+                ("rcWork", _RECT), ("dwFlags", ctypes.c_ulong)]
+
+
+def primary_screen() -> tuple[int, int, int, int]:
+    """(left, top, width, height) của màn hình chính."""
+    if not IS_WIN:
+        return (0, 0, 1920, 1080)
+    u = ctypes.windll.user32
+    return (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+
+
+def work_areas(fallback: tuple[int, int, int, int] | None = None) -> list[tuple[int, int, int, int]]:
+    """Vùng làm việc (trừ thanh taskbar) của từng màn hình, màn hình chính đứng đầu.
+    Mỗi phần tử là (left, top, width, height)."""
+    if not IS_WIN:
+        return [fallback or primary_screen()]
+    u = ctypes.windll.user32
+    areas: list[tuple[tuple[int, int, int, int], bool]] = []
+    proc_t = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
+                                ctypes.POINTER(_RECT), ctypes.c_void_p)
+
+    def cb(hmon, _hdc, _rect, _data):
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if u.GetMonitorInfoW(ctypes.c_void_p(hmon), ctypes.byref(mi)):
+            r = mi.rcWork
+            areas.append(((r.left, r.top, r.right - r.left, r.bottom - r.top), bool(mi.dwFlags & 1)))
+        return 1
+
+    try:
+        u.EnumDisplayMonitors(None, None, proc_t(cb), None)
+    except Exception:  # noqa: BLE001
+        areas = []
+    if not areas:
+        return [fallback or primary_screen()]
+    areas.sort(key=lambda a: not a[1])  # màn hình chính trước
+    return [a[0] for a in areas]
+
+
+def _hwnd_of(tk_window) -> int:
+    """HWND thật (khung ngoài) của một cửa sổ Tk."""
+    try:
+        return int(tk_window.wm_frame(), 16)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+_WDA_EXCLUDEFROMCAPTURE = 0x00000011
+_GWL_EXSTYLE = -20
+_WS_EX_TOOLWINDOW, _WS_EX_NOACTIVATE, _WS_EX_TOPMOST = 0x00000080, 0x08000000, 0x00000008
+
+
+def exclude_from_capture(tk_window) -> bool:
+    """Ẩn cửa sổ khỏi ảnh chụp màn hình (Windows 10 2004+). Người vẫn thấy bình thường,
+    nhưng ảnh gửi cho AI không chứa nó — thông báo nổi không làm AI nhìn nhầm."""
+    if not IS_WIN:
+        return False
+    hwnd = _hwnd_of(tk_window)
+    if not hwnd:
+        return False
+    try:
+        return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd),
+                                                                  _WDA_EXCLUDEFROMCAPTURE))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def make_no_activate(tk_window) -> None:
+    """Cửa sổ không cướp bàn phím khi hiện lên / khi bị bấm, và không có nút trên taskbar."""
+    if not IS_WIN:
+        return
+    hwnd = _hwnd_of(tk_window)
+    if not hwnd:
+        return
+    u = ctypes.windll.user32
+    try:
+        get = getattr(u, "GetWindowLongPtrW", u.GetWindowLongW)
+        set_ = getattr(u, "SetWindowLongPtrW", u.SetWindowLongW)
+        get.restype = ctypes.c_ssize_t
+        get.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        set_.restype = ctypes.c_ssize_t
+        set_.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        ex = get(ctypes.c_void_p(hwnd), _GWL_EXSTYLE)
+        set_(ctypes.c_void_p(hwnd), _GWL_EXSTYLE,
+             ex | _WS_EX_TOOLWINDOW | _WS_EX_NOACTIVATE | _WS_EX_TOPMOST)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def foreground_hwnd() -> int:
+    if not IS_WIN:
+        return 0
+    u = ctypes.windll.user32
+    u.GetForegroundWindow.restype = ctypes.c_void_p
+    return u.GetForegroundWindow() or 0
+
+
+def set_foreground(hwnd: int) -> None:
+    if IS_WIN and hwnd:
+        try:
+            ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def app_is_foreground(tk_root) -> bool:
+    """True nếu người dùng đang nhìn vào cửa sổ chính của app."""
+    if not IS_WIN:
+        try:
+            return tk_root.focus_displayof() is not None and tk_root.state() == "normal"
+        except Exception:  # noqa: BLE001
+            return False
+    fg = foreground_hwnd()
+    return bool(fg) and fg == _hwnd_of(tk_root)
+
+
+def beep(kind: str = "info") -> None:
+    if not IS_WIN:
+        return
+    try:
+        import winsound
+        winsound.MessageBeep({"question": 0x20, "warning": 0x30, "error": 0x10}.get(kind, 0x40))
+    except Exception:  # noqa: BLE001
+        pass
