@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
+REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
     "gemini-flash-latest",
@@ -78,6 +79,25 @@ class Config:
     notify_progress: bool = False       # báo cả mỗi lần sang trang / tự khởi động lại
     notify_sound: bool = True
     notify_chat: bool = True            # báo khi trợ lý trả lời mà bạn đang ở cửa sổ khác
+
+    # ---- 2.1: nhân vật chi tiết & trí nhớ
+    assistant_pronouns: str = ""        # cách xưng hô, vd "em - anh", "tớ - cậu"
+    assistant_likes: str = ""           # thích ăn gì, thích làm gì
+    assistant_strengths: str = ""       # sở trường
+    assistant_bio: str = ""             # tiểu sử / chi tiết khác
+    user_about: str = ""                # bạn tự giới thiệu về mình
+    memory_enabled: bool = True         # cho trợ lý tự ghi nhớ điều về bạn qua trò chuyện
+
+    # ---- 2.1: làm việc với ứng dụng khác, bảng theo dõi, giao diện
+    allow_apps: bool = True             # Việc chung: cho mở / chuyển ứng dụng
+    fit_windows: bool = True            # mở xong thì đưa cửa sổ vào khớp vùng làm việc
+    share_window_list: bool = True      # gửi kèm tên các cửa sổ đang mở để AI biết chuyển sang đâu
+    show_panel: bool = True             # hiện bảng theo dõi nổi khi đang làm việc
+    panel_pos: list | None = None       # vị trí bảng theo dõi người dùng kéo tới
+    skin: str = "fishyu"                # gói giao diện đang dùng (id thư mục trong skins/)
+    check_updates: bool = True
+    last_update_check: str = ""
+    shortcut_offered: bool = False
 
     @classmethod
     def load(cls) -> "Config":

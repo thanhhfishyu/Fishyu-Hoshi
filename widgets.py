@@ -18,8 +18,10 @@ class ScrollFrame(ttk.Frame):
         self.body = ttk.Frame(self.canvas)
         self._win = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
         self.canvas.configure(yscrollcommand=self.vsb.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.vsb.pack(side="right", fill="y")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.vsb.grid(row=0, column=1, sticky="ns", padx=(6, 0))
         self.body.bind("<Configure>", self._on_body)
         self.canvas.bind("<Configure>", self._on_canvas)
         for w in (self.canvas, self.body):
@@ -37,9 +39,9 @@ class ScrollFrame(ttk.Frame):
     def _toggle_bar(self):
         need = self.body.winfo_reqheight() > self.canvas.winfo_height() + 2
         if need and not self.vsb.winfo_ismapped():
-            self.vsb.pack(side="right", fill="y")
+            self.vsb.grid()
         elif not need and self.vsb.winfo_ismapped():
-            self.vsb.pack_forget()
+            self.vsb.grid_remove()
             self.canvas.yview_moveto(0)
 
     def _bind_wheel(self, _e=None):
