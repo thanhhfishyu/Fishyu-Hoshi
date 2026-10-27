@@ -211,7 +211,7 @@ class OpenAICompatClient:
     def _headers(self) -> dict:
         h = {"Authorization": f"Bearer {self.api_key}"}
         if "openrouter.ai" in self.base_url:
-            h["X-Title"] = "AutoStudy"
+            h["X-Title"] = "Fishyu"
         return h
 
     def complete(self, system: str, user_text: str, image_jpeg: bytes | None = None,
