@@ -59,6 +59,11 @@ Chỉ cần vẽ nhân vật quay về **một** phía; khi đi về phía ngư�
 Với `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới (app lật ảnh để mặt nhân vật
 luôn hướng vào cạnh cửa sổ đang leo).
 
+Từng trạng thái có thể khai báo hướng riêng bằng `"facing"` trong mục của nó: `"left"`, `"right"`, hoặc `"front"`
+cho tư thế **nhìn thẳng** — tư thế `front` không bao giờ bị lật (giữ đúng tay cầm đồ, màu mắt hai bên…). Ví dụ nhân vật
+đứng nhìn thẳng nhưng đi bộ quay sang trái: `"character": {"facing": "left", "states": {"idle": {"frames": "idle",
+"facing": "front"}, "walk": {"frames": "walk"}}}`.
+
 ## Quy tắc vẽ (để thay nhân vật không bị lệch)
 
 - **PNG nền trong suốt, 512×512 px** cho mọi khung (1024×1024 cũng được, miễn mọi khung cùng kích thước).
@@ -125,6 +130,7 @@ Chọn tất cả → Export **PNG 1x**: Figma tự tạo thư mục theo phần
 | `character.facing` | nhân vật trong ảnh quay mặt sang `"left"` hay `"right"` |
 | `fps` | khung mỗi giây (1–60), mặc định 8 |
 | `loop` / `next` | `loop: false` chạy một lần rồi chuyển sang trạng thái `next` (mặc định `idle`) |
+| `facing` (trong từng trạng thái) | hướng của riêng trạng thái đó; `"front"` = nhìn thẳng, không lật |
 | `theme.colors` | màu dùng cho cả sáng và tối; `theme.light` / `theme.dark` ghi đè riêng từng chế độ |
 | `theme.default` | chế độ màu bật khi chọn gói (`light` / `dark`) |
 | `persona` | tính cách đi kèm — khi chọn gói, app hỏi bạn có muốn dùng không |

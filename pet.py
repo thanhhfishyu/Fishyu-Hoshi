@@ -233,7 +233,13 @@ class DesktopPet:
                 self._place_bubble()
 
     def _frames(self, skin: skins.Skin, state: str, facing: str):
-        flip = facing != skin.facing
+        try:
+            spec0 = skin.spec(state)[1]
+        except Exception:  # noqa: BLE001
+            spec0 = None
+        drawn = (spec0.facing if spec0 and spec0.facing else skin.facing)
+        # tư thế nhìn thẳng ("front") không bao giờ lật; tư thế có hướng thì lật khi đi ngược hướng đã vẽ
+        flip = drawn in ("left", "right") and facing != drawn
         key = (skin.id, state, flip, self.size)
         if key not in self._cache:
             try:

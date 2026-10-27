@@ -102,6 +102,7 @@ class StateSpec:
     columns: int = 1
     rows: int = 1
     count: int = 0
+    facing: str = ""              # "" = theo character.facing | "left" | "right" | "front" (không lật)
 
 
 @dataclass
@@ -298,6 +299,8 @@ def parse_manifest(root: str) -> Skin:
         spec.loop = bool(v.get("loop", True))
         nxt = str(v.get("next") or "idle").lower()
         spec.next = nxt if nxt in ALL_STATES else "idle"
+        fc = str(v.get("facing") or "").lower()
+        spec.facing = fc if fc in ("left", "right", "front") else ""
         skin.path(spec.src.split("*")[0] or ".")  # chặn đường dẫn ra ngoài gói
         skin.states[st] = spec
     if "idle" not in skin.states:
