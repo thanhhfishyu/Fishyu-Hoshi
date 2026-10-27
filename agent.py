@@ -41,7 +41,7 @@ def _noop(*_a, **_k):
 
 class Agent(threading.Thread):
     def __init__(self, cfg, log, on_finish=None, *, task=None, region=None, on_event=None,
-                 input_busy: threading.Event | None = None):
+                 input_busy: threading.Event | None = None, memory: str = ""):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.log = log
@@ -52,6 +52,8 @@ class Agent(threading.Thread):
         self.region = tuple(region or cfg.region)
         self.input_busy = input_busy or threading.Event()
         self.stop_event = threading.Event()
+        self.pause_event = threading.Event()     # bật = tạm dừng giữa hai bước
+        self.memory = memory                      # điều trợ lý biết về người dùng (cho Việc chung)
         self.client = None
         self.outcome: tuple[str, str] = ("stopped", "chưa chạy")
         self._answers: queue.Queue[str] = queue.Queue()
@@ -61,6 +63,30 @@ class Agent(threading.Thread):
     # ------------------------------------------------------------------ điều khiển từ giao diện
     def stop(self):
         self.stop_event.set()
+
+    def pause(self, on: bool = True) -> None:
+        if on:
+            self.pause_event.set()
+        else:
+            self.pause_event.clear()
+
+    @property
+    def paused(self) -> bool:
+        return self.pause_event.is_set()
+
+    def _wait_if_paused(self) -> None:
+        """Chỉ dừng ở ranh giới giữa các bước — không bao giờ giữa lúc đang kéo/gõ."""
+        if not self.pause_event.is_set():
+            return
+        self.log("⏸ Tạm dừng — bấm Tiếp tục để làm tiếp")
+        self._event("paused")
+        while self.pause_event.is_set():
+            if self.stop_event.is_set():
+                raise Stopped()
+            time.sleep(0.2)
+        self.log("▶ Tiếp tục")
+        self._event("resumed")
+        self.last_call = 0.0
 
     def answer(self, text: str) -> None:
         """Người dùng trả lời câu hỏi đang chờ."""
@@ -124,9 +150,12 @@ class Agent(threading.Thread):
         """Chạy vòng lặp; khi bị kẹt thì tự 'bật lại' (xoá trí nhớ, nhìn lại màn hình từ đầu)."""
         cfg = self.cfg
         self.client = make_client(cfg)
+        general = self.mode == "general"
         self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
                            fast=cfg.fast_mode, input_busy=self.input_busy,
-                           allowed_keys=GENERAL_KEYS if self.mode == "general" else ALLOWED_KEYS)
+                           allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
+                           allow_apps=general and bool(getattr(cfg, "allow_apps", True)),
+                           fit_windows=bool(getattr(cfg, "fit_windows", True)))
         self.page, self.step = 1, 0
         self.last_call = 0.0
         self.max_steps = int(getattr(self.task, "max_steps", 0) or 0) or (
@@ -229,6 +258,7 @@ class Agent(threading.Thread):
         while self.step < self.max_steps:
             if self.stop_event.is_set():
                 raise Stopped()
+            self._wait_if_paused()
             self.step += 1
 
             img, prev_thumb, changed, unchanged_streak = self._observe(prev_thumb, unchanged_streak)
@@ -254,6 +284,8 @@ class Agent(threading.Thread):
                 status = "working"
 
             self.log(f"[Trang {self.page} · bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            self._event("step", thought, step=self.step, page=self.page)
+            self._wait_if_paused()
             results = self._run_actions(data)
 
             history.append(f"step {self.step} [page {self.page}] status={status}; "
@@ -286,6 +318,15 @@ class Agent(threading.Thread):
         if self.answers:
             lines.append("Questions you asked and the user's answers (always follow these):")
             lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
+        if self.memory.strip():
+            lines.append("What you know about the user (preferences to respect while working):")
+            lines.append(self.memory.strip())
+        if self.ex.allow_apps and getattr(self.cfg, "share_window_list", True):
+            import apps
+            wins = apps.window_summary()
+            if wins:
+                lines.append("Open windows on the computer (most recent first; use switch_app / open_app):")
+                lines.append(wins)
         lines += [f"Step #{self.step} of at most {self.max_steps}.",
                   f"Screen changed since your last actions: {'yes' if changed else 'NO'}.",
                   "Step log (oldest first):"]
@@ -305,6 +346,7 @@ class Agent(threading.Thread):
         while self.step < self.max_steps:
             if self.stop_event.is_set():
                 raise Stopped()
+            self._wait_if_paused()
             self.step += 1
 
             img, prev_thumb, changed, unchanged_streak = self._observe(prev_thumb, unchanged_streak)
@@ -328,6 +370,7 @@ class Agent(threading.Thread):
             if status not in GENERAL_STATUS:
                 status = {"all_done": "done", "next_clicked": "working"}.get(status, "working")
             self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            self._event("step", thought, step=self.step, status=status)
 
             if status == "need_user":
                 question = str(data.get("question") or thought or "Mình cần bạn xác nhận để làm tiếp.").strip()
@@ -338,7 +381,12 @@ class Agent(threading.Thread):
                 prev_thumb, unchanged_streak, blocked_streak = None, 0, 0
                 continue
 
+            self._wait_if_paused()
             results = self._run_actions(data)
+            acts = data.get("actions") if isinstance(data.get("actions"), list) else []
+            if any(isinstance(a, dict) and str(a.get("type", "")).lower() in ("open_app", "switch_app")
+                   for a in acts):
+                prev_thumb, unchanged_streak = None, 0  # đổi cửa sổ: màn hình mới
             history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
                            f"actions={' | '.join(results) or 'none'}")
 
