@@ -23,7 +23,15 @@ STATES = {  # tên: (số khung, khung/giây, lặp lại)
     "ask": (10, 8, True),
     "sleep": (12, 6, True),
     "wave": (10, 10, True),
+    # ---- nhân vật nổi trên màn hình (chế độ Chill)
+    "walk": (8, 12, True),
+    "climb": (8, 10, True),
+    "fall": (6, 12, True),
+    "drag": (8, 10, True),
+    "type": (10, 10, True),
+    "sit": (12, 6, True),
 }
+FACING = "left"  # chú cá được vẽ quay mặt sang trái (app tự lật khi đi sang phải)
 
 BODY = (142, 197, 255)
 BODY_DARK = (61, 111, 182)
@@ -66,15 +74,25 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         bob = math.sin(2 * math.pi * t) * 5 * K
     elif state == "sad":
         bob = 14 * K + math.sin(2 * math.pi * t) * 3 * K
+    elif state == "walk":
+        bob = -abs(math.sin(2 * math.pi * t)) * 22 * K
+    elif state in ("fall", "drag", "climb"):
+        bob = 0
+    elif state == "sit":
+        bob = 26 * K + math.sin(2 * math.pi * t) * 3 * K
     cx, cy = int(S * 0.44), int(S * 0.6 + bob)
     rx, ry = int(S * 0.27), int(S * 0.235)
+    if state == "sit":
+        rx, ry = int(S * 0.285), int(S * 0.21)  # ngồi: hơi bẹt xuống
 
     # bóng dưới chân
-    sh = int(rx * (0.9 - (abs(bob) / (60 * K)) * 0.3))
-    d.ellipse((cx - sh, S - 34 * K, cx + sh, S - 14 * K), fill=(20, 30, 60, 40))
+    if state not in ("fall", "drag", "climb"):
+        sh = int(rx * (0.9 - (abs(bob) / (60 * K)) * 0.3))
+        d.ellipse((cx - sh, S - 34 * K, cx + sh, S - 14 * K), fill=(20, 30, 60, 40))
 
     # đuôi (bên phải), vẫy nhẹ
-    wag = math.sin(2 * math.pi * t * (2 if state in ("happy", "work") else 1)) * 16 * K
+    wag = math.sin(2 * math.pi * t * (2 if state in ("happy", "work", "walk", "climb", "drag") else 1)) * (
+        26 * K if state in ("walk", "fall", "drag") else 16 * K)
     tx = cx + rx - 20 * K
     tail = [(tx, cy), (tx + 120 * K, cy - 90 * K + wag), (tx + 96 * K, cy + wag * 0.3),
             (tx + 120 * K, cy + 90 * K + wag)]
@@ -100,6 +118,17 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         fx, fy = cx - rx + 50 * K, cy - 10 * K
     elif state == "work":
         ang = -0.9 + (0.35 if i % 2 else 0)
+    elif state == "fall":
+        ang = -2.3 + math.sin(2 * math.pi * t * 2) * 0.5   # vẫy loạn xạ khi rơi
+        fx, fy = cx - rx + 40 * K, cy - 20 * K
+    elif state == "climb":
+        ang = -1.6 + (0.7 if (i // 2) % 2 else -0.2)      # bám, với lên, bám
+        fx, fy = cx - rx + 40 * K, cy
+    elif state == "walk":
+        ang = -0.4 + math.sin(2 * math.pi * t) * 0.45
+    elif state == "drag":
+        ang = -2.0 + math.sin(2 * math.pi * t) * 0.3
+        fx, fy = cx - rx + 44 * K, cy - 14 * K
     L = 86 * K
     p2 = (fx + math.cos(ang + math.pi) * L, fy + math.sin(ang + math.pi) * L)
     p3 = (fx + math.cos(ang + math.pi + 0.55) * L * 0.8, fy + math.sin(ang + math.pi + 0.55) * L * 0.8)
@@ -110,7 +139,9 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
     erx, ery = 40 * K, 46 * K
     closed = (state == "idle" and i % n in (9,)) or state == "sleep"
     happy_eyes = state in ("happy", "wave")
-    look = {"think": (-12 * K, -16 * K), "work": (6 * K, 14 * K), "ask": (0, -6 * K)}.get(state, (0, 0))
+    look = {"think": (-12 * K, -16 * K), "work": (6 * K, 14 * K), "ask": (0, -6 * K),
+            "type": (-10 * K, 18 * K), "fall": (0, -14 * K), "drag": (0, -10 * K), "climb": (-14 * K, 0),
+            "walk": (-14 * K, 2 * K)}.get(state, (0, 0))
     for ex in (ex1, ex2):
         if closed:
             d.arc((ex - erx, ey - 10 * K, ex + erx, ey + 30 * K), 200, 340, fill=INK, width=lw)
@@ -143,6 +174,9 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         d.arc((mx - 26 * K, my, mx + 26 * K, my + 36 * K), 200, 340, fill=INK, width=lw)
     elif state == "ask" or state == "think":
         d.ellipse((mx - 10 * K, my, mx + 10 * K, my + 18 * K), fill=INK)
+    elif state in ("fall", "drag"):
+        d.ellipse((mx - 16 * K, my - 4 * K, mx + 16 * K, my + 28 * K), fill=(170, 60, 80), outline=INK,
+                  width=lw // 2)
     elif state == "sleep":
         d.ellipse((mx - 8 * K, my + 2 * K, mx + 8 * K, my + 14 * K), fill=INK)
     else:
@@ -191,6 +225,37 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
             alpha = int(255 * (1 - ph))
             d.line([(zx - zs, zy - zs), (zx + zs, zy - zs), (zx - zs, zy + zs), (zx + zs, zy + zs)],
                    fill=(91, 87, 217, alpha), width=lw)
+
+    elif state == "type":  # nhìn xuống bàn phím, vài "phím" nhỏ nhấp nháy dưới chân
+        for k in range(5):
+            on = (i + k * 3) % 4 == 0
+            kx = cx - 150 * K + k * 62 * K
+            ky = S - 70 * K
+            d.rounded_rectangle((kx, ky, kx + 48 * K, ky + 30 * K), radius=6 * K,
+                                fill=(91, 87, 217, 200) if on else (180, 186, 205, 160))
+    elif state == "fall":
+        for k in range(3):  # vệt gió
+            lx = cx - 60 * K + k * 60 * K
+            off = ((i * 30 + k * 40) % 90) * K
+            d.line((lx, cy - ry - 150 * K + off, lx, cy - ry - 100 * K + off), fill=(150, 170, 210, 150), width=lw)
+
+    # xoay cả hình cho sinh động: đi lắc lư, rơi chao đảo, bị nhấc thì đung đưa, leo thì dựng đứng
+    if state == "walk":
+        im = im.rotate(math.sin(2 * math.pi * t) * 5, center=(cx, S - 30 * K), resample=Image.BICUBIC)
+    elif state == "fall":
+        im = im.rotate(math.sin(2 * math.pi * t) * 10, center=(cx, cy), resample=Image.BICUBIC)
+    elif state == "drag":
+        im = im.rotate(math.sin(2 * math.pi * t) * 14, center=(cx, cy - ry - 40 * K), resample=Image.BICUBIC)
+    elif state == "type":
+        im = im.rotate(-6, center=(cx, S - 30 * K), resample=Image.BICUBIC)
+    elif state == "climb":
+        im = im.rotate(-90, center=(cx, cy), resample=Image.BICUBIC)   # đầu hướng lên trên
+        box = im.getbbox()
+        if box:  # dời cho đáy hình chạm mép dưới, giữa theo chiều ngang
+            climb = math.sin(2 * math.pi * t) * 8 * K
+            dx = S // 2 - (box[0] + box[2]) // 2
+            dy = (S - 16 * K) - box[3] + int(climb)
+            im = im.transform(im.size, Image.AFFINE, (1, 0, -dx, 0, 1, -dy), resample=Image.BICUBIC)
 
     return im.resize((SIZE, SIZE), Image.LANCZOS)
 

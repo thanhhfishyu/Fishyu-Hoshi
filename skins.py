@@ -31,6 +31,12 @@ from config import config_dir
 FORMAT = 1
 BUILTIN_ID = "fishyu"
 STATE_NAMES = ["idle", "talk", "think", "work", "happy", "sad", "ask", "sleep", "wave"]
+# trạng thái của nhân vật nổi trên màn hình (chế độ Chill) — đều tuỳ chọn
+PET_STATES = ["walk", "climb", "fall", "drag", "type", "sit"]
+ALL_STATES = STATE_NAMES + PET_STATES
+# thiếu trạng thái thì thử lần lượt các trạng thái thay thế, cuối cùng là idle
+FALLBACK = {"walk": ["idle"], "climb": ["walk"], "fall": ["drag"], "drag": ["fall"], "type": ["work"],
+            "sit": [], "work": [], "sleep": [], "wave": ["happy"]}
 STATE_HELP = {
     "idle": "đứng chờ (bắt buộc)",
     "talk": "đang nói / trả lời tin nhắn",
@@ -41,6 +47,12 @@ STATE_HELP = {
     "ask": "đang hỏi bạn",
     "sleep": "ngủ — rảnh lâu",
     "wave": "chào — khi mở app",
+    "walk": "đi bộ / chạy theo chuột (vẽ nhân vật quay mặt theo hướng đi)",
+    "climb": "leo lên cạnh cửa sổ (vẽ nhân vật bám tường, tường ở phía mặt nhân vật)",
+    "fall": "rơi xuống",
+    "drag": "bị bạn nhấc lên bằng chuột (lơ lửng, đung đưa)",
+    "type": "nhìn xuống bàn phím khi bạn gõ",
+    "sit": "ngồi nghỉ",
 }
 PERSONA_KEYS = ["name", "pronouns", "personality", "likes", "strengths", "bio", "greeting"]
 COLOR_KEYS = {"bg", "surface", "surface2", "hover", "border", "text", "muted", "faint", "accent",
@@ -104,6 +116,7 @@ class Skin:
     theme: dict[str, dict] = field(default_factory=dict)     # {"light": {...}, "dark": {...}}
     theme_default: str = ""
     persona: dict[str, str] = field(default_factory=dict)
+    facing: str = "right"          # nhân vật trong ảnh đang quay mặt về phía nào
     avatar: str = ""
     icon: str = ""
     preview: str = ""
@@ -120,9 +133,12 @@ class Skin:
         return p
 
     def spec(self, state: str) -> tuple[str, StateSpec]:
-        """Trạng thái thực sự dùng (thiếu thì quay về idle)."""
+        """Trạng thái thực sự dùng (thiếu thì thử trạng thái thay thế, cuối cùng là idle)."""
         if state in self.states:
             return state, self.states[state]
+        for alt in FALLBACK.get(state, []):
+            if alt in self.states:
+                return alt, self.states[alt]
         return "idle", self.states["idle"]
 
     def frames(self, state: str) -> tuple[list[Image.Image], StateSpec]:
@@ -224,7 +240,8 @@ def scale_frame(im: Image.Image, height: int) -> Image.Image:
 def builtin() -> Skin:
     return Skin(id=BUILTIN_ID, name="Fishyu", root=None, author="Fishyu", version="1",
                 description="Chú cá nhỏ chăm chỉ — nhân vật có sẵn.",
-                states={n: StateSpec("builtin", fps=mascot.STATES[n][1]) for n in STATE_NAMES},
+                states={n: StateSpec("builtin", fps=mascot.STATES[n][1]) for n in ALL_STATES},
+                facing=mascot.FACING,
                 persona={"name": "Fishyu", "personality": "Vui vẻ, chăm chỉ, hơi tinh nghịch, luôn động viên.",
                          "likes": "Bơi lội, trà sữa trân châu, sắp xếp mọi thứ gọn gàng",
                          "strengths": "Làm việc tỉ mỉ, nhớ lâu, giải thích dễ hiểu"})
@@ -255,7 +272,9 @@ def parse_manifest(root: str) -> Skin:
     ch = data.get("character") if isinstance(data.get("character"), dict) else {}
     states_raw = ch.get("states") if isinstance(ch.get("states"), dict) else {}
     default_fps = float(ch.get("fps") or 8)
-    for st in STATE_NAMES:  # thư mục trùng tên trạng thái được nhận tự động
+    if str(ch.get("facing", "")).lower() in ("left", "right"):
+        skin.facing = str(ch["facing"]).lower()
+    for st in ALL_STATES:  # thư mục trùng tên trạng thái được nhận tự động
         if st not in states_raw and os.path.isdir(os.path.join(root, st)):
             states_raw[st] = {"frames": st}
     for st, v in states_raw.items():
@@ -278,7 +297,7 @@ def parse_manifest(root: str) -> Skin:
         spec.fps = max(1.0, min(60.0, float(v.get("fps") or default_fps)))
         spec.loop = bool(v.get("loop", True))
         nxt = str(v.get("next") or "idle").lower()
-        spec.next = nxt if nxt in STATE_NAMES else "idle"
+        spec.next = nxt if nxt in ALL_STATES else "idle"
         skin.path(spec.src.split("*")[0] or ".")  # chặn đường dẫn ra ngoài gói
         skin.states[st] = spec
     if "idle" not in skin.states:
@@ -317,6 +336,9 @@ def validate(skin: Skin) -> list[str]:
     missing = [s for s in STATE_NAMES if s not in skin.states]
     if missing:
         warnings.append("Chưa có: " + ", ".join(missing) + " — tạm dùng \"idle\".")
+    pet_missing = [s for s in PET_STATES if s not in skin.states]
+    if pet_missing and len(pet_missing) < len(PET_STATES):
+        warnings.append("Nhân vật nổi chưa có: " + ", ".join(pet_missing) + " — tạm dùng trạng thái gần giống.")
     return warnings
 
 
@@ -455,6 +477,15 @@ Muốn chia sẻ cho người khác: nén cả thư mục thành .zip rồi đ�
 ## Các trạng thái
 {states}
 
+Sáu trạng thái cuối (walk, climb, fall, drag, type, sit) dành cho **nhân vật nổi trên màn hình** ở chế độ Chill.
+Chúng tuỳ chọn: thiếu thì app dùng trạng thái gần giống (walk → idle, climb → walk, type → work…).
+
+## Hướng mặt
+`character.facing` trong skin.json cho biết nhân vật trong ảnh đang **quay mặt về phía nào** (`"left"` hoặc
+`"right"`). Chỉ cần vẽ một hướng — khi đi về phía ngược lại app tự lật ảnh. Chú cá mẫu quay sang trái
+(`"facing": "left"`); nếu nhân vật của bạn quay sang phải thì sửa thành `"right"`.
+Trạng thái `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới.
+
 ## skin.json
 - `name`, `author`, `description`: hiện trong mục Giao diện.
 - `character.states.<trạng thái>.fps`: tốc độ khung hình. `loop: false` + `next: "idle"` để chạy một lần rồi về idle.
@@ -480,7 +511,7 @@ def export_template(dest_parent: str, name: str = "Nhân vật của tôi") -> s
         k += 1
     os.makedirs(folder)
     states = {}
-    for st in STATE_NAMES:
+    for st in ALL_STATES:
         n, fps, loop = mascot.STATES[st]
         os.makedirs(os.path.join(folder, st))
         for i, fr in enumerate(mascot.frames(st)):
@@ -497,7 +528,7 @@ def export_template(dest_parent: str, name: str = "Nhân vật của tôi") -> s
         "description": "Mô tả ngắn về nhân vật",
         "avatar": "avatar.png",
         "icon": "icon.png",
-        "character": {"size": [512, 512], "anchor": "bottom", "states": states},
+        "character": {"size": [512, 512], "anchor": "bottom", "facing": mascot.FACING, "states": states},
         "theme": {
             "default": "light",
             "light": {"accent": "#5b57d9", "accent_soft": "#ecebfc", "bubble_me": "#5b57d9"},
@@ -516,8 +547,24 @@ def export_template(dest_parent: str, name: str = "Nhân vật của tôi") -> s
     with open(os.path.join(folder, "skin.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     with open(os.path.join(folder, "HUONG_DAN.md"), "w", encoding="utf-8") as f:
-        f.write(TEMPLATE_README.format(states="\n".join(f"- `{s}/` — {STATE_HELP[s]}" for s in STATE_NAMES)))
+        f.write(TEMPLATE_README.format(states="\n".join(f"- `{s}/` — {STATE_HELP[s]}" for s in ALL_STATES)))
+    _guide().save(os.path.join(folder, "khung_can_chinh.png"))
     return folder
+
+
+def _guide() -> Image.Image:
+    """Ảnh 512×512 nền trong suốt có đường căn: mép đất, đường giữa, vùng an toàn — đặt làm lớp dưới
+    cùng trong Figma/Photoshop để mọi khung vẽ cùng vị trí."""
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle((24, 24, 487, 495), outline=(91, 87, 217, 120), width=2)           # vùng an toàn
+    d.line((256, 0, 256, 511), fill=(91, 87, 217, 110), width=1)                    # trục giữa
+    d.line((0, 496, 511, 496), fill=(230, 80, 120, 200), width=3)                   # mặt đất (chân chạm đây)
+    d.ellipse((246, 486, 266, 506), outline=(230, 80, 120, 220), width=3)           # điểm neo chân
+    d.text((30, 470), "chan cham duong do", fill=(230, 80, 120, 220))
+    d.text((262, 30), "truc giua", fill=(91, 87, 217, 200))
+    return im
 
 
 def pack(folder: str, out_path: str) -> str:
