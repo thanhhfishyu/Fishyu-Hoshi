@@ -182,6 +182,17 @@ def exclude_from_capture(tk_window) -> bool:
         return False
 
 
+def include_in_capture(tk_window) -> None:
+    """Bỏ chế độ ẩn khỏi ảnh chụp (để bạn chụp màn hình app bình thường khi AI không làm việc)."""
+    if IS_WIN:
+        hwnd = _hwnd_of(tk_window)
+        if hwnd:
+            try:
+                ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), 0)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def make_no_activate(tk_window) -> None:
     """Cửa sổ không cướp bàn phím khi hiện lên / khi bị bấm, và không có nút trên taskbar."""
     if not IS_WIN:
@@ -239,3 +250,74 @@ def beep(kind: str = "info") -> None:
         winsound.MessageBeep({"question": 0x20, "warning": 0x30, "error": 0x10}.get(kind, 0x40))
     except Exception:  # noqa: BLE001
         pass
+
+
+# ------------------------------------------------------------------ icon, lối tắt (2.1)
+def set_app_id(app_id: str = "Fishyu.Assistant") -> None:
+    """Để taskbar hiện icon của Fishyu (không phải icon Python) và gom cửa sổ đúng nhóm."""
+    if IS_WIN:
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def launch_command() -> tuple[str, str, str]:
+    """(chương trình, tham số, thư mục làm việc) để mở lại chính app này từ lối tắt."""
+    import os
+    if getattr(sys, "frozen", False):
+        return sys.executable, "", os.path.dirname(sys.executable)
+    script = os.path.abspath(sys.argv[0] if sys.argv and sys.argv[0].endswith(".py")
+                             else os.path.join(os.path.dirname(__file__), "app.py"))
+    exe = sys.executable
+    pyw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    return (pyw if os.path.isfile(pyw) else exe), f'"{script}"', os.path.dirname(script)
+
+
+def _ps(script: str, env: dict) -> tuple[bool, str]:
+    import os
+    import subprocess
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                            "-Command", script], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, **env}, creationflags=0x08000000)  # CREATE_NO_WINDOW
+        return r.returncode == 0, (r.stdout or r.stderr).strip()
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+
+
+def special_folder(name: str) -> str:
+    """"Desktop" hoặc "Programs" (Start Menu) — đúng cả khi Desktop được OneDrive chuyển chỗ."""
+    if not IS_WIN:
+        import os
+        return os.path.expanduser("~/Desktop")
+    ok, out = _ps(f"[Environment]::GetFolderPath('{name}')", {})
+    return out.splitlines()[-1] if ok and out else ""
+
+
+def create_shortcut(where: str, name: str, icon: str = "") -> str:
+    """Tạo lối tắt .lnk tới app ở `where` ("Desktop" | "Programs"). Trả về đường dẫn file .lnk.
+    Giá trị truyền qua biến môi trường nên tên/đường dẫn có dấu cách hay ký tự lạ vẫn an toàn."""
+    import os
+    if not IS_WIN:
+        raise OSError("Chỉ tạo lối tắt được trên Windows")
+    folder = special_folder(where)
+    if not folder:
+        raise OSError("Không tìm thấy thư mục " + where)
+    target, args, workdir = launch_command()
+    lnk = os.path.join(folder, f"{name}.lnk")
+    script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:FY_LNK);"
+              "$s.TargetPath=$env:FY_TARGET;$s.Arguments=$env:FY_ARGS;$s.WorkingDirectory=$env:FY_DIR;"
+              "if($env:FY_ICON){$s.IconLocation=$env:FY_ICON};$s.Description='Fishyu - trợ lý & đồng nghiệp AI';"
+              "$s.Save()")
+    ok, out = _ps(script, {"FY_LNK": lnk, "FY_TARGET": target, "FY_ARGS": args, "FY_DIR": workdir,
+                           "FY_ICON": icon or (target if getattr(sys, "frozen", False) else "")})
+    if not ok or not os.path.isfile(lnk):
+        raise OSError(out or "PowerShell không tạo được lối tắt")
+    return lnk
+
+
+def shortcut_exists(where: str, name: str) -> bool:
+    import os
+    folder = special_folder(where)
+    return bool(folder) and os.path.isfile(os.path.join(folder, f"{name}.lnk"))
