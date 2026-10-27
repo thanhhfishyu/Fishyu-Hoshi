@@ -31,7 +31,7 @@ Vào mục [Releases](../../releases) và tải `Fishyu.exe` của bản mới n
 > Windows Defender / SmartScreen có thể cảnh báo vì exe chưa ký số và có điều khiển chuột/bàn phím.
 > Chọn "More info → Run anyway" hoặc thêm vào ngoại lệ.
 
-Bản 1.x (AutoStudy) vẫn được giữ nguyên ở tag [`v1.0.0`](../../tree/v1.0.0).
+Bản 1.x (AutoStudy) vẫn được giữ nguyên ở nhánh [`v1`](../../tree/v1).
 
 ## Tự đóng gói từ mã nguồn
 
