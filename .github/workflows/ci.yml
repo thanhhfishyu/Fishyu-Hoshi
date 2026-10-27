@@ -36,6 +36,7 @@ jobs:
           import docx, openpyxl
           from PIL import Image
           import uia
+          import edge_tts, voice, filetools, companion, activity
           wb = openpyxl.Workbook(); wb.active.append(["Tổng", 1]); wb.save("t.xlsx")
           d = docx.Document(); d.add_paragraph("xin chào"); d.save("t.docx")
           open("t.txt", "w").write("tiếng Việt")

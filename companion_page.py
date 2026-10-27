@@ -104,6 +104,8 @@ class CompanionMixin:
         if on_pet:
             self.pet.react(n.mood, 4.0)
             self.pet.say(n.text, 10.0)
+        if self.cfg.voice_nudges:
+            self._speak(n.text)
         if not on_pet or acts:
             kind = "chat" if n.kind in ("checkin", "greet", "welcome") else "info"
             self.notifier.notify(kind, name, n.text, actions=acts or None, key=f"nudge-{n.kind}",
