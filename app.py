@@ -25,6 +25,7 @@ from agent import Agent  # noqa: E402
 from look import LookMixin  # noqa: E402
 from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
+from pet import DesktopPet  # noqa: E402
 from sprite import Gallery, Sprite  # noqa: E402
 from config import (APP_TITLE, APP_VERSION, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
                     OPENAI_PRESETS, Config, config_dir)
@@ -63,10 +64,12 @@ NUMERIC = {
     "wpm_min": (int, 5, 200), "wpm_max": (int, 5, 200), "min_interval": (float, 0, 120),
     "max_steps": (int, 10, 5000), "max_pages": (int, 1, 999), "max_restarts": (int, 1, 20),
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
+    "pet_size": (int, 60, 400),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
-         "share_window_list", "show_panel", "check_updates"]
+         "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
+         "pet_watch_keys"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
@@ -104,6 +107,7 @@ class App(LookMixin):
                                  self.input_busy, self._bring_to_front,
                                  get_avatar=lambda: self.gallery.avatar(34))
         self.panel = LivePanel(self)
+        self.pet = DesktopPet(self)
         self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
@@ -150,6 +154,13 @@ class App(LookMixin):
         bottom = ttk.Frame(side, style="Sidebar.TFrame")
         bottom.pack(side="bottom", fill="x")
         ttk.Separator(bottom).pack(fill="x", pady=(0, 10))
+        ttk.Label(bottom, text="CHẾ ĐỘ", style="SidebarMuted.TLabel").pack(anchor="w", padx=6, pady=(0, 2))
+        self.mode_btns = {}
+        for mode, label in (("chill", "☕   Chill"), ("work", "▣   Làm việc")):
+            b = ttk.Button(bottom, text=label, style="Nav.TButton", command=lambda m=mode: self._set_mode(m))
+            b.pack(fill="x", pady=1)
+            self.mode_btns[mode] = b
+        ttk.Separator(bottom).pack(fill="x", pady=(8, 10))
         self.btn_theme = ttk.Button(bottom, style="Nav.TButton", command=self._toggle_theme,
                                     text="☀   Giao diện sáng" if self.theme.name == "dark"
                                     else "☾   Giao diện tối")
@@ -182,6 +193,42 @@ class App(LookMixin):
         self._render_chat()
         self._refresh_status()
         self._set_base_mood()
+        self._show_mode()
+
+    # ================================================================ chế độ Chill / Làm việc
+    def _busy(self) -> bool:
+        return bool((self.agent and self.agent.is_alive()) or self.countdown)
+
+    def _show_mode(self):
+        for m, b in getattr(self, "mode_btns", {}).items():
+            if b.winfo_exists():
+                b.configure(style="NavActive.TButton" if m == self.cfg.pet_mode else "Nav.TButton")
+
+    def _set_mode(self, mode: str):
+        """Chill: nhân vật nổi trên màn hình chơi cùng bạn. Làm việc: ẩn nhân vật, ưu tiên công việc."""
+        self.cfg.pet_mode = mode
+        if mode == "chill" and not self.cfg.pet_enabled:
+            self.cfg.pet_enabled = True
+            if "pet_enabled" in self.vars:
+                self.vars["pet_enabled"].set(True)
+        self.cfg.save()
+        self._show_mode()
+        self._sync_pet()
+
+    def _set_pet_size(self, px: int):
+        self.cfg.pet_size = px
+        if "pet_size" in self.vars:
+            self.vars["pet_size"].set(px)
+        self.cfg.save()
+        self.pet.reload()
+
+    def _sync_pet(self):
+        """Hiện nhân vật nổi khi ở chế độ Chill và Fishyu không bận làm việc."""
+        want = self.cfg.pet_enabled and self.cfg.pet_mode == "chill" and not self._busy()
+        if want and not self.pet.visible:
+            self.pet.show()
+        elif not want and self.pet.visible:
+            self.pet.hide()
 
     def _build_statusbar(self, parent):
         c = self.theme.c
@@ -240,6 +287,7 @@ class App(LookMixin):
         self.gallery.set_skin(self.skin)
         self._build()
         self._apply_icon()
+        self.pet.reload()
         self.panel.destroy()
         if self.agent and self.agent.is_alive():
             self.panel.start(self.agent, self.agent.title)
@@ -493,6 +541,8 @@ class App(LookMixin):
         self._render_chat()
         self._mood("sad" if error else (mood if mood in ("happy", "sad", "wave", "think") else "talk"),
                    hold=4.0)
+        if self.pet.visible and not winutil.app_is_foreground(self.root):
+            self.pet.say(reply)
         self._set_base_mood()
         if self.cfg.notify_chat and not winutil.app_is_foreground(self.root):
             actions = [("Mở trò chuyện", lambda: (self._bring_to_front(), self.show_page("chat")))]
@@ -935,6 +985,22 @@ class App(LookMixin):
         self._check(act, 9, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
         self._check(act, 10, "Tự khởi động lại khi bị kẹt", "auto_restart")
 
+        pt = card(body, self.theme)
+        pt.outer.pack(fill="x", pady=(0, 12))
+        ttk.Label(pt, text="Nhân vật nổi trên màn hình (chế độ Chill)", style="CardH2.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(pt, text="Ở chế độ Chill, nhân vật đi theo chuột, leo lên cạnh cửa sổ, nhìn xuống bàn phím khi bạn gõ. "
+                  "Kéo để nhấc lên, nhấp đúp để trò chuyện, chuột phải để mở menu. Khi Fishyu làm việc, "
+                  "nhân vật tự nghỉ.", style="CardMuted.TLabel", wraplength=640, justify="left"
+                  ).grid(row=1, column=0, columnspan=4, sticky="w", pady=(2, 6))
+        self._check(pt, 2, "Dùng nhân vật nổi", "pet_enabled")
+        self._spin(pt, 3, 0, "Kích thước (px)", "pet_size", 60, 400, 10)
+        self._check(pt, 4, "Đi theo chuột", "pet_follow")
+        self._check(pt, 5, "Leo lên cạnh / thanh tiêu đề cửa sổ khi chuột ở trên cao", "pet_climb")
+        self._check(pt, 6, "Nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc bạn gõ, không biết gõ gì)", "pet_watch_keys")
+        ttk.Button(pt, text="Gọi nhân vật về góc màn hình", style="Ghost.TButton",
+                   command=self.pet.come_home).grid(row=7, column=0, sticky="w", pady=(8, 0))
+
         nt = card(body, self.theme)
         nt.outer.pack(fill="x", pady=(0, 12))
         ttk.Label(nt, text="Thông báo nổi", style="CardH2.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
@@ -1137,6 +1203,11 @@ class App(LookMixin):
                 messagebox.showerror("Cài đặt", "Có ô cài đặt nhập sai định dạng số.")
             return False
         c.save()
+        if hasattr(self, "pet"):
+            if self.pet.brain and abs(self.pet.brain.w - self.pet.size) > 0.5:
+                self.pet.reload()
+            self.pet._apply_options()
+            self._sync_pet()
         return True
 
     def _on_provider(self, initial=False):
@@ -1423,6 +1494,7 @@ class App(LookMixin):
         task.runs += 1
         self.tasks.save()
         self.current = task
+        self.pet.hide()  # đang làm việc: ưu tiên công việc, nhân vật nổi tạm nghỉ
         if task.region_mode == "fullscreen" or self._overlaps(region):
             self.root.iconify()  # tránh để chính app lọt vào ảnh chụp
         winutil.exclude_from_capture(self.root)  # mở app ra giữa chừng cũng không lọt vào mắt AI
@@ -1476,6 +1548,7 @@ class App(LookMixin):
         winutil.include_in_capture(self.root)
         self._mood({"done": "happy", "blocked": "sad", "failed": "sad"}.get(status, "idle"), hold=6)
         self._set_base_mood()
+        self.root.after(1500, self._after_work_pet)
         title = task.title if task else ag.title
         name = self.cfg.assistant_name or APP_TITLE
         kind, head = {
@@ -1504,6 +1577,15 @@ class App(LookMixin):
         self.log(f"{name}: {head}")
         self._refresh_tasks()
         self._refresh_status()
+
+    def _after_work_pet(self):
+        self._sync_pet()
+        if self.pet.visible:
+            last = self.tasks.items[-1] if self.tasks.items else None
+            if last and last.status in FINAL:
+                self.pet.react({"done": "happy", "blocked": "sad", "failed": "sad"}.get(last.status, "idle"), 5)
+                self.pet.say((f"Xong \"{last.title}\" rồi nè!" if last.status == "done" else
+                              f"\"{last.title}\" chưa xong — xem thông báo nha."), 6)
 
     def _open_task(self, task_id):
         self._bring_to_front()
@@ -1605,6 +1687,7 @@ class App(LookMixin):
         self._refresh_status()
         self._mood("wave", hold=3.0)
         self._set_base_mood()
+        self._sync_pet()
         self._offer_shortcut()
         self.root.after(4000, self._check_updates)
 
@@ -1702,6 +1785,7 @@ class App(LookMixin):
         self.tasks.save()
         self.notifier.clear()
         self.panel.destroy()
+        self.pet.destroy()
         self.root.destroy()
 
 

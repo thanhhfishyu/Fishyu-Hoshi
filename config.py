@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -98,6 +98,14 @@ class Config:
     check_updates: bool = True
     last_update_check: str = ""
     shortcut_offered: bool = False
+
+    # ---- 2.2: nhân vật nổi trên màn hình
+    pet_enabled: bool = True            # có dùng nhân vật nổi không
+    pet_mode: str = "chill"             # "chill" = nhân vật nổi chơi cùng bạn | "work" = chỉ làm việc, ẩn nhân vật
+    pet_size: int = 150                 # px
+    pet_follow: bool = True             # đi theo chuột
+    pet_climb: bool = True              # leo lên cạnh cửa sổ khi chuột ở cao
+    pet_watch_keys: bool = True         # nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc gõ, không biết gõ gì)
 
     @classmethod
     def load(cls) -> "Config":
