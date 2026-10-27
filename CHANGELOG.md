@@ -1,5 +1,32 @@
 # Nhật ký thay đổi
 
+## 2.1.0
+
+### Sửa lỗi
+- **Trợ lý mở được ứng dụng khác.** Thêm thao tác `open_app` / `switch_app`: mở Excel, Word, Zalo… (kể cả
+  cửa sổ đang thu nhỏ hay bị ẩn), tự đưa cửa sổ vào khớp vùng làm việc để AI nhìn thấy. App mở hộ theo cách an
+  toàn (đưa cửa sổ có sẵn lên trước → mở thẳng chương trình quen thuộc → tìm trong menu Start), và từ chối các
+  công cụ hệ thống (cmd, PowerShell, Cài đặt, Task Manager, tắt máy…). AI được biết tên các cửa sổ đang mở.
+- **Xem được trợ lý nghĩ gì khi đang chạy việc**: bảng theo dõi nổi hiện nhân vật, việc đang làm, suy nghĩ của AI
+  từng bước, nhật ký trực tiếp, nút Tạm dừng / Tiếp tục / Dừng. Bảng tự né vùng làm việc, kéo đi đâu cũng được.
+- **Có icon riêng**: exe có icon, cửa sổ và taskbar dùng icon của nhân vật, nút tạo biểu tượng ngoài Desktop
+  và Start Menu (lần đầu chạy bản exe app tự gợi ý).
+
+### Mới
+- **Gói nhân vật `.fishyu`** (trang *Giao diện*): đổi nhân vật 2D động, màu giao diện và tính cách bằng cách chọn
+  gói. Nhận thư mục khung PNG, spritesheet hoặc GIF/WebP; nút tạo gói mẫu để vẽ đè và đóng gói để chia sẻ.
+  Định dạng: [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md). Nhân vật mặc định mới: chú cá Fishyu với 9 trạng thái.
+- Nhân vật xuất hiện cạnh khung chat, trên bảng theo dõi và thông báo; biểu lộ cảm xúc theo câu trả lời
+  (vui, buồn, suy nghĩ, chào, ngủ gật khi rảnh lâu…).
+- **Hồ sơ nhân vật chi tiết**: xưng hô, tính cách, sở thích, sở trường, tiểu sử.
+- **Trí nhớ về bạn**: trợ lý tự ghi nhớ sở thích, thói quen, tính cách của bạn qua trò chuyện (lọc bỏ thông tin
+  trông như bí mật), dùng cả khi làm việc. Xem, sửa, xoá trong *Cài đặt → Về bạn*; tắt được.
+- Tự kiểm tra bản mới trên GitHub mỗi ngày (tắt được).
+
+### Thay đổi
+- Cửa sổ app và thông báo chỉ bị ẩn khỏi ảnh chụp màn hình trong lúc AI đang làm việc (bạn chụp màn hình app
+  bình thường lúc khác).
+
 ## 2.0.0 — 27/10/2026
 
 Đổi tên hiển thị từ **AutoStudy** thành **Fishyu**: từ một app tự học thành trợ lý kiêm đồng nghiệp làm việc thay bạn.

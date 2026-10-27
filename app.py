@@ -19,7 +19,13 @@ import capture  # noqa: E402
 import chat as chatmod  # noqa: E402
 import llm  # noqa: E402
 import region as regionmod  # noqa: E402
+import skins  # noqa: E402
+import updates  # noqa: E402
 from agent import Agent  # noqa: E402
+from look import LookMixin  # noqa: E402
+from memory import MemoryStore  # noqa: E402
+from panel import LivePanel  # noqa: E402
+from sprite import Gallery, Sprite  # noqa: E402
 from config import (APP_TITLE, APP_VERSION, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
                     OPENAI_PRESETS, Config, config_dir)
 from notify import Notifier  # noqa: E402
@@ -46,6 +52,7 @@ PAGES = [
     ("chat", "✉", "Trò chuyện"),
     ("tasks", "☰", "Công việc"),
     ("study", "✎", "Tự học"),
+    ("look", "✿", "Giao diện"),
     ("api", "⚡", "Kết nối AI"),
     ("settings", "⚙", "Cài đặt"),
     ("log", "≣", "Nhật ký"),
@@ -58,15 +65,25 @@ NUMERIC = {
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
-         "notify_sound", "notify_chat"]
-STRINGS = ["user_name", "assistant_name"]
+         "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
+         "share_window_list", "show_panel", "check_updates"]
+STRINGS = ["user_name", "assistant_name", "assistant_pronouns"]
+# ô văn bản nhiều dòng ↔ trường Config
+TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
+         "user_about"]
 
 
-class App:
+class App(LookMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
-        self.theme = Theme(root, self.cfg.theme)
+        self.skin = skins.get(self.cfg.skin)
+        self.theme = Theme(root, self.cfg.theme, self.skin.theme)
+        self.gallery = Gallery(root, self.skin)
+        self.memory = MemoryStore()
+        self.texts: dict[str, HintText] = {}
+        self.sprites: list[Sprite] = []
+        self.last_activity = time.time()
         self.q: queue.Queue = queue.Queue()
         self.log_path = os.path.join(config_dir(), "log.txt")
         self.log_lines: deque[str] = deque(maxlen=3000)
@@ -84,12 +101,16 @@ class App:
         self.log_box = None
 
         self.notifier = Notifier(root, self.theme, lambda: self.cfg, self._avoid_rects,
-                                 self.input_busy, self._bring_to_front)
+                                 self.input_busy, self._bring_to_front,
+                                 get_avatar=lambda: self.gallery.avatar(34))
+        self.panel = LivePanel(self)
+        self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
         root.minsize(940, 640)
         self._build()
+        self._apply_icon()
         self._start_hotkey()
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.after(100, self._drain)
@@ -112,11 +133,11 @@ class App:
         side.pack_propagate(False)
         brand = ttk.Frame(side, style="Sidebar.TFrame")
         brand.pack(fill="x", padx=6, pady=(0, 20))
-        tk.Label(brand, text="F", bg=c["accent"], fg=c["on_accent"], font=self.theme.fonts["brand"],
-                 width=2).pack(side="left", padx=(0, 10))
+        av = tk.Label(brand, image=self.gallery.avatar(40), bg=c["sidebar"], bd=0)
+        av.pack(side="left", padx=(0, 10))
         names = ttk.Frame(brand, style="Sidebar.TFrame")
         names.pack(side="left")
-        ttk.Label(names, text=APP_TITLE, style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(names, text=self.cfg.assistant_name or APP_TITLE, style="Brand.TLabel").pack(anchor="w")
         ttk.Label(names, text=f"Phiên bản {APP_VERSION}",
                   style="SidebarMuted.TLabel").pack(anchor="w")
         self.nav = {}
@@ -148,7 +169,8 @@ class App:
 
         self.pages = {}
         builders = {"chat": self._page_chat, "tasks": self._page_tasks, "study": self._page_study,
-                    "api": self._page_api, "settings": self._page_settings, "log": self._page_log}
+                    "look": self._page_look, "api": self._page_api, "settings": self._page_settings,
+                    "log": self._page_log}
         for key, *_ in PAGES:
             frame = ttk.Frame(self.pages_host)
             frame.grid(row=0, column=0, sticky="nsew")
@@ -159,6 +181,7 @@ class App:
         self._refresh_tasks()
         self._render_chat()
         self._refresh_status()
+        self._set_base_mood()
 
     def _build_statusbar(self, parent):
         c = self.theme.c
@@ -177,6 +200,8 @@ class App:
 
     def show_page(self, key: str):
         self.page = key
+        if hasattr(self, "last_activity"):
+            self._touch()
         self.pages[key].tkraise()
         for k, b in self.nav.items():
             b.configure(style="NavActive.TButton" if k == key else "Nav.TButton")
@@ -204,9 +229,38 @@ class App:
         self.cfg.theme = "light" if self.theme.name == "dark" else "dark"
         self.cfg.save()
         self.theme.set(self.cfg.theme)
+        self._rebuild()
+
+    def _rebuild(self):
+        """Dựng lại toàn bộ giao diện (đổi sáng/tối hoặc đổi gói giao diện)."""
         self.shell.destroy()
         self.vars.clear()
+        self.texts.clear()
+        self.sprites.clear()
+        self.gallery.set_skin(self.skin)
         self._build()
+        self._apply_icon()
+        self.panel.destroy()
+        if self.agent and self.agent.is_alive():
+            self.panel.start(self.agent, self.agent.title)
+
+    def _mood(self, state: str, hold: float | None = 3.5):
+        """Cho nhân vật ở trang Trò chuyện biểu lộ cảm xúc."""
+        for sp in self.sprites:
+            sp.play(state, hold)
+
+    def _set_base_mood(self):
+        busy = bool(self.agent and self.agent.is_alive())
+        base = "work" if busy else ("sleep" if time.time() - self.last_activity > 600 else "idle")
+        for sp in self.sprites:
+            sp.set_base(base)
+        if hasattr(self, "lbl_char_status") and self.lbl_char_status.winfo_exists():
+            name = self.cfg.assistant_name or APP_TITLE
+            text = {"work": f"Đang làm: {self.agent.title if busy else ''}", "sleep": f"{name} đang ngủ gật… zZ",
+                    "idle": "Sẵn sàng trò chuyện và làm việc"}[base]
+            if self.chat_busy:
+                text = "Đang nghĩ…"
+            self.lbl_char_status.configure(text=text)
 
     # ================================================================ trang Trò chuyện
     def _page_chat(self, page):
@@ -234,6 +288,25 @@ class App:
                         ).grid(row=1, column=0, sticky="w", pady=(8, 0))
         self.btn_send = ttk.Button(comp, text="Gửi  ➤", style="Accent.TButton", command=self._send_chat)
         self.btn_send.grid(row=1, column=2, sticky="e", pady=(8, 0))
+
+        # nhân vật đứng cạnh khung chat
+        side = card(page, self.theme, padding=(14, 16))
+        side.outer.pack(side="right", fill="y", padx=(12, 0))
+        c = self.theme.c
+        sp = Sprite(side, self.gallery, 200, c["surface"])
+        sp.label.pack(pady=(6, 8))
+        sp.label.bind("<Button-1>", lambda e: (self._touch(), sp.play("happy", 2.0)))
+        self.sprites.append(sp)
+        ttk.Label(side, text=self.cfg.assistant_name or APP_TITLE, style="CardH2.TLabel").pack()
+        self.lbl_char_status = ttk.Label(side, text="", style="CardMuted.TLabel", wraplength=200,
+                                         justify="center")
+        self.lbl_char_status.pack(pady=(2, 10))
+        info = [v for v in (self.cfg.assistant_pronouns, self.cfg.assistant_likes) if v]
+        if info:
+            ttk.Label(side, text="\n".join(f"· {v[:70]}" for v in info), style="CardMuted.TLabel",
+                      wraplength=200, justify="left").pack(fill="x")
+        ttk.Button(side, text="Đổi nhân vật", style="Ghost.TButton",
+                   command=lambda: self.show_page("look")).pack(side="bottom", fill="x")
 
         box = card(page, self.theme, padding=0)
         box.outer.pack(fill="both", expand=True)
@@ -275,8 +348,11 @@ class App:
                      ).grid(row=1, column=0, pady=(4, 2))
         else:
             if meta:
-                tk.Label(holder, text=meta, bg=c["surface"], fg=c["faint"], font=f["small"]
-                         ).grid(row=1, column=0, sticky=side, padx=4)
+                ml = tk.Label(holder, text=("  " + meta) if not me else meta, bg=c["surface"], fg=c["faint"],
+                              font=f["small"])
+                if not me:
+                    ml.configure(image=self.gallery.avatar(24), compound="left")
+                ml.grid(row=1, column=0, sticky=side, padx=4)
             bg = c["bubble_me"] if me else c["bubble_ai"]
             fg = c["bubble_me_text"] if me else c["bubble_ai_text"]
             if kind == "typing":
@@ -307,9 +383,10 @@ class App:
         name = self.cfg.assistant_name or APP_TITLE
         if not self.chat.messages:
             who = f", {self.cfg.user_name}" if self.cfg.user_name else ""
-            self._bubble(f"Chào{who}! Mình là {name} — vừa là bạn tâm sự, vừa là đồng nghiệp làm việc "
-                         "trên máy giúp bạn. Bạn muốn trò chuyện chuyện gì, hay có việc gì cần mình làm hộ?",
-                         me=False, meta=name)
+            greet = self.skin.persona.get("greeting") or (
+                f"Chào{who}! Mình là {name} — vừa là bạn tâm sự, vừa là đồng nghiệp làm việc "
+                "trên máy giúp bạn. Bạn muốn trò chuyện chuyện gì, hay có việc gì cần mình làm hộ?")
+            self._bubble(greet, me=False, meta=name)
             if not self.cfg.api_key:
                 self._bubble("Chưa có API key — vào mục Kết nối AI để kết nối trước nhé.", False, kind="center")
         last_day = None
@@ -331,6 +408,9 @@ class App:
 
     def _render_msg(self, m: dict, idx: int):
         c, f = self.theme.c, self.theme.fonts
+        if m["role"] == "note":  # ghi chú nhỏ, vd "đã ghi nhớ…"
+            self._bubble(m["text"], False, kind="center")
+            return
         me = m["role"] == "user"
         who = (self.cfg.user_name or "Bạn") if me else (self.cfg.assistant_name or APP_TITLE)
         meta = f"{who} · {m.get('time', '')[11:16]}" + ("  · kèm ảnh màn hình" if m.get("image") else "")
@@ -378,10 +458,13 @@ class App:
         self.chat_input.set_value("")
         self.chat.add("user", text, image=with_img)
         self.chat_busy = True
+        self._touch()
+        self._mood("think", hold=None)
         self.btn_send.configure(state="disabled")
         self._render_chat()
         cfg = copy.deepcopy(self.cfg)
-        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary())
+        mem = self.memory.text() if cfg.memory_enabled else ""
+        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem)
         region = tuple(cfg.region) if with_img and cfg.region else None
 
         def work():
@@ -392,18 +475,25 @@ class App:
                 client = llm.make_client(cfg)
                 raw = llm.complete_with_retry(client, system, user_text, jpeg, threading.Event(),
                                               self.log, max_retries=3)
-                reply, task = chatmod.parse_reply(raw)
-                self.ui(lambda: self._chat_reply(reply, task))
+                d = chatmod.parse_reply_full(raw)
+                self.ui(lambda: self._chat_reply(d["reply"], d["task"], remember=d["remember"], mood=d["mood"]))
             except Exception as e:  # noqa: BLE001
                 err = str(e)
                 self.ui(lambda: self._chat_reply(f"(Mình chưa trả lời được: {err})", None, error=True))
         threading.Thread(target=work, daemon=True).start()
 
-    def _chat_reply(self, reply: str, task: dict | None, error: bool = False):
+    def _chat_reply(self, reply: str, task: dict | None, error: bool = False, remember=(), mood="talk"):
         self.chat_busy = False
         self.btn_send.configure(state="normal")
         self.chat.add("assistant", reply, task=task)
+        if remember and self.cfg.memory_enabled:
+            added = self.memory.add_many(remember)
+            if added:
+                self.chat.add("note", "✎ Đã ghi nhớ: " + "; ".join(added))
         self._render_chat()
+        self._mood("sad" if error else (mood if mood in ("happy", "sad", "wave", "think") else "talk"),
+                   hold=4.0)
+        self._set_base_mood()
         if self.cfg.notify_chat and not winutil.app_is_foreground(self.root):
             actions = [("Mở trò chuyện", lambda: (self._bring_to_front(), self.show_page("chat")))]
             if task:
@@ -682,9 +772,9 @@ class App:
         self._spin(st, 4, 0, "  ↳ tối đa (lần mỗi trang)", "max_restarts", 1, 20)
         ttk.Label(st, text="Ghi chú thêm cho AI (tuỳ chọn)", style="Card.TLabel").grid(
             row=5, column=0, columnspan=4, sticky="w", pady=(10, 2))
-        self.t_extra = HintText(st, self.theme, height=3,
-                                hint='Ví dụ: Nút sang bài mới tên là "Bài tiếp theo" ở góc dưới phải')
-        self.t_extra.grid(row=6, column=0, columnspan=4, sticky="ew")
+        self._text(st, "extra_instructions", 3,
+                   'Ví dụ: Nút sang bài mới tên là "Bài tiếp theo" ở góc dưới phải'
+                   ).grid(row=6, column=0, columnspan=4, sticky="ew")
 
         go = card(body, self.theme)
         go.outer.pack(fill="x")
@@ -781,18 +871,54 @@ class App:
         sf.pack(fill="both", expand=True)
         body = sf.body
 
+        # ---- nhân vật
+        ch = card(body, self.theme)
+        ch.outer.pack(fill="x", pady=(0, 12))
+        ch.columnconfigure(1, weight=1)
+        ttk.Label(ch, text="Nhân vật trợ lý", style="CardH2.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(ch, text="Càng chi tiết, trợ lý càng có \"hồn\". Gói giao diện có thể điền sẵn phần này.",
+                  style="CardMuted.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 4))
+        self._entry(ch, 2, "Tên", "assistant_name")
+        self._entry(ch, 4, "Xưng hô", "assistant_pronouns", "Ví dụ: \"em - anh\", \"tớ - cậu\", \"mình - bạn\"")
+        rows = [("persona", "Tính cách, cách nói chuyện",
+                 "Ví dụ: dịu dàng nhưng hơi lém lỉnh, hay động viên, nhắc mình uống nước khi làm khuya"),
+                ("assistant_likes", "Sở thích", "Thích ăn gì, thích làm gì — ví dụ: mê trà sữa, thích nghe nhạc lofi"),
+                ("assistant_strengths", "Sở trường", "Ví dụ: giỏi Excel, viết email khéo, nhớ lịch giỏi"),
+                ("assistant_bio", "Tiểu sử / chi tiết khác", "Quê ở đâu, tuổi, câu cửa miệng, điều không thích…")]
+        for i, (name, label, hint) in enumerate(rows):
+            r = 6 + i
+            ttk.Label(ch, text=label, style="Card.TLabel").grid(row=r, column=0, sticky="nw", padx=(0, 14), pady=(8, 0))
+            self._text(ch, name, 2, hint).grid(row=r, column=1, sticky="ew", pady=(6, 0))
+
+        # ---- về bạn & trí nhớ
         me = card(body, self.theme)
         me.outer.pack(fill="x", pady=(0, 12))
         me.columnconfigure(1, weight=1)
-        ttk.Label(me, text="Người bạn của bạn", style="CardH2.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(me, text="Về bạn", style="CardH2.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
         self._entry(me, 1, "Tên của bạn", "user_name", "Trợ lý sẽ gọi bạn bằng tên này.")
-        self._entry(me, 3, "Tên trợ lý", "assistant_name")
-        ttk.Label(me, text="Tính cách / cách nói chuyện", style="Card.TLabel").grid(
-            row=5, column=0, sticky="nw", padx=(0, 14), pady=(8, 0))
-        self.t_persona = HintText(me, self.theme, height=3,
-                                  hint="Ví dụ: xưng \"tớ - cậu\", hài hước, hay động viên; nhắc mình uống nước khi làm khuya")
-        self.t_persona.grid(row=5, column=1, sticky="ew", pady=(6, 0))
+        ttk.Label(me, text="Giới thiệu về bạn", style="Card.TLabel").grid(row=3, column=0, sticky="nw",
+                                                                          padx=(0, 14), pady=(8, 0))
+        self._text(me, "user_about", 2, "Bạn làm gì, thích gì, muốn trợ lý đối xử với bạn thế nào…"
+                   ).grid(row=3, column=1, sticky="ew", pady=(6, 0))
+        self._check(me, 4, "Cho trợ lý tự ghi nhớ điều về bạn qua trò chuyện (sở thích, thói quen, tính cách)",
+                    "memory_enabled")
+        ttk.Label(me, text="Những gì trợ lý đang nhớ về bạn — chọn một dòng để sửa hoặc xoá:",
+                  style="CardMuted.TLabel").grid(row=5, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        c = self.theme.c
+        self.mem_list = tk.Listbox(me, height=6, activestyle="none", relief="flat", bd=0, highlightthickness=1,
+                                   highlightbackground=c["border"], highlightcolor=c["accent"], bg=c["log_bg"],
+                                   fg=c["text"], selectbackground=c["accent_soft"], selectforeground=c["text"],
+                                   font=self.theme.fonts["base"])
+        self.mem_list.grid(row=6, column=0, columnspan=2, sticky="ew")
+        mb = ttk.Frame(me, style="Card.TFrame")
+        mb.grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Button(mb, text="Thêm", command=self._mem_add).pack(side="left")
+        ttk.Button(mb, text="Sửa", command=self._mem_edit).pack(side="left", padx=6)
+        ttk.Button(mb, text="Xoá dòng", style="Ghost.TButton", command=self._mem_delete).pack(side="left")
+        ttk.Button(mb, text="Xoá hết", style="Ghost.TButton", command=self._mem_clear).pack(side="left", padx=6)
+        self._mem_refresh()
 
+        # ---- khi làm việc
         act = card(body, self.theme)
         act.outer.pack(fill="x", pady=(0, 12))
         ttk.Label(act, text="Khi làm việc", style="CardH2.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
@@ -800,9 +926,14 @@ class App:
         self._spin(act, 1, 2, "đến", "wpm_max", 5, 200)
         self._spin(act, 2, 0, "Đếm ngược trước khi bắt đầu (giây)", "start_delay", 0, 30)
         self._spin(act, 3, 0, "Số bước tối đa cho Việc chung", "general_max_steps", 5, 2000, 5)
-        self._check(act, 4, "Chế độ nhanh (rút ngắn thời gian chờ giữa các thao tác)", "fast_mode")
-        self._check(act, 5, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
-        self._check(act, 6, "Tự khởi động lại khi bị kẹt", "auto_restart")
+        self._check(act, 4, "Cho trợ lý mở / chuyển sang ứng dụng khác (Excel, Word, Zalo…) khi việc cần", "allow_apps")
+        self._check(act, 5, "  ↳ tự đưa cửa sổ vừa mở vào khớp vùng làm việc để AI nhìn thấy", "fit_windows")
+        self._check(act, 6, "  ↳ cho AI biết tên các cửa sổ đang mở (để chọn đúng cửa sổ cần chuyển sang)",
+                    "share_window_list")
+        self._check(act, 7, "Hiện bảng theo dõi nổi khi đang làm (nhân vật, suy nghĩ của AI, nhật ký)", "show_panel")
+        self._check(act, 8, "Chế độ nhanh (rút ngắn thời gian chờ giữa các thao tác)", "fast_mode")
+        self._check(act, 9, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
+        self._check(act, 10, "Tự khởi động lại khi bị kẹt", "auto_restart")
 
         nt = card(body, self.theme)
         nt.outer.pack(fill="x", pady=(0, 12))
@@ -816,12 +947,66 @@ class App:
         self._check(nt, 6, "Phát âm báo", "notify_sound")
         ttk.Button(nt, text="Thử thông báo", command=self._test_notify).grid(row=7, column=0, sticky="w", pady=(8, 0))
 
+        ap = card(body, self.theme)
+        ap.outer.pack(fill="x", pady=(0, 12))
+        ttk.Label(ap, text="Ứng dụng", style="CardH2.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
+        bt = ttk.Frame(ap, style="Card.TFrame")
+        bt.grid(row=1, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        ttk.Button(bt, text="Tạo biểu tượng ngoài Desktop", command=lambda: self._make_shortcut("Desktop")
+                   ).pack(side="left")
+        ttk.Button(bt, text="Thêm vào Start Menu", command=lambda: self._make_shortcut("Programs")
+                   ).pack(side="left", padx=6)
+        self._check(ap, 2, "Tự kiểm tra bản mới trên GitHub (mỗi ngày một lần)", "check_updates")
+        ttk.Button(ap, text="Kiểm tra bản mới ngay", style="Ghost.TButton",
+                   command=lambda: self._check_updates(manual=True)).grid(row=3, column=0, sticky="w", pady=(6, 0))
+
         data = card(body, self.theme)
         data.outer.pack(fill="x")
         ttk.Label(data, text="Dữ liệu", style="CardH2.TLabel").pack(anchor="w")
-        ttk.Label(data, text=f"Cấu hình, công việc, trò chuyện và nhật ký lưu ở {config_dir()}",
+        ttk.Label(data, text=f"Cấu hình, công việc, trò chuyện, trí nhớ, gói giao diện và nhật ký lưu ở {config_dir()}",
                   style="CardMuted.TLabel", wraplength=640, justify="left").pack(anchor="w", pady=(2, 8))
         ttk.Button(data, text="Mở thư mục dữ liệu", command=self._open_data_dir).pack(anchor="w")
+
+    # ---- trí nhớ
+    def _mem_refresh(self):
+        if not hasattr(self, "mem_list") or not self.mem_list.winfo_exists():
+            return
+        self.mem_list.delete(0, "end")
+        for f in self.memory.facts:
+            self.mem_list.insert("end", "  " + f["text"])
+        if not self.memory.facts:
+            self.mem_list.insert("end", "  (chưa nhớ gì — cứ trò chuyện, trợ lý sẽ dần hiểu bạn)")
+
+    def _mem_sel(self) -> int | None:
+        sel = self.mem_list.curselection()
+        return sel[0] if sel and self.memory.facts else None
+
+    def _mem_add(self):
+        t = simpledialog.askstring("Thêm điều cần nhớ", "Điều trợ lý nên nhớ về bạn:", parent=self.root)
+        if t and t.strip():
+            if not self.memory.add(t, source="user"):
+                messagebox.showinfo("Trí nhớ", "Dòng này đã có, hoặc trông giống thông tin bí mật nên không lưu.")
+            self._mem_refresh()
+
+    def _mem_edit(self):
+        i = self._mem_sel()
+        if i is None:
+            return
+        t = simpledialog.askstring("Sửa", "Nội dung:", initialvalue=self.memory.facts[i]["text"], parent=self.root)
+        if t and t.strip():
+            self.memory.update(i, t)
+            self._mem_refresh()
+
+    def _mem_delete(self):
+        i = self._mem_sel()
+        if i is not None:
+            self.memory.remove(i)
+            self._mem_refresh()
+
+    def _mem_clear(self):
+        if self.memory.facts and messagebox.askyesno("Xoá trí nhớ", "Xoá hết những gì trợ lý nhớ về bạn?"):
+            self.memory.clear()
+            self._mem_refresh()
 
     # ---- tiện ích dựng ô cài đặt (gắn với Config, tự lưu khi đổi)
     def _bind(self, name: str, var: tk.Variable) -> tk.Variable:
@@ -848,6 +1033,13 @@ class App:
     def _entry(self, parent, row, label, name, hint=""):
         var = self.vars.get(name) or self._bind(name, tk.StringVar())
         labeled(parent, label, row, ttk.Entry(parent, textvariable=var), hint)
+
+    def _text(self, parent, name, height, hint="") -> HintText:
+        """Ô văn bản nhiều dòng gắn với một trường Config (lưu khi rời ô)."""
+        t = HintText(parent, self.theme, height=height, hint=hint)
+        t.bind("<FocusOut>", lambda e: self._schedule_save(), add="+")
+        self.texts[name] = t
+        return t
 
     def _schedule_save(self):
         if self._save_after:
@@ -911,12 +1103,10 @@ class App:
         self.v_imgw.set(str(c.image_max_width))
         for name, var in self.vars.items():
             var.set(getattr(c, name))
-        self.t_extra.set_value(c.extra_instructions)
-        self.t_persona.set_value(c.persona)
+        for name, t in self.texts.items():
+            t.set_value(getattr(c, name, ""))
         for v in (self.v_provider, self.v_key, self.v_model, self.v_base, self.v_reason, self.v_imgw):
             v.trace_add("write", lambda *_: self._schedule_save())
-        for t in (self.t_extra, self.t_persona):
-            t.bind("<FocusOut>", lambda e: self._schedule_save(), add="+")
         self._on_provider(initial=True)
         self._update_region_label()
 
@@ -939,8 +1129,9 @@ class App:
                 if name in self.vars:
                     setattr(c, name, str(self.vars[name].get()).strip())
             c.assistant_name = c.assistant_name or APP_TITLE
-            c.extra_instructions = self.t_extra.value()
-            c.persona = self.t_persona.value()
+            for name, t in self.texts.items():
+                if t.winfo_exists():
+                    setattr(c, name, t.value())
         except (tk.TclError, ValueError, KeyError):
             if not silent:
                 messagebox.showerror("Cài đặt", "Có ô cài đặt nhập sai định dạng số.")
@@ -993,6 +1184,8 @@ class App:
             pass
         if lines:
             self.log_lines.extend(lines)
+            if self.agent is not None:
+                self.panel.on_lines(lines)
             if self.log_box is not None and self.log_box.winfo_exists():
                 self.log_box.configure(state="normal")
                 for line in lines:
@@ -1146,6 +1339,9 @@ class App:
             hard.append(tuple(int(v) for v in r))
         elif self.cfg.region:
             soft.append(tuple(self.cfg.region))
+        pr = self.panel.rect()
+        if pr:
+            hard.append(pr)  # không đè lên bảng theo dõi
         try:
             if self.root.state() == "normal":
                 soft.append((self.root.winfo_rootx(), self.root.winfo_rooty(),
@@ -1229,17 +1425,26 @@ class App:
         self.current = task
         if task.region_mode == "fullscreen" or self._overlaps(region):
             self.root.iconify()  # tránh để chính app lọt vào ảnh chụp
+        winutil.exclude_from_capture(self.root)  # mở app ra giữa chừng cũng không lọt vào mắt AI
+        mem = self.memory.text(25) if self.cfg.memory_enabled else ""
         self.agent = Agent(copy.deepcopy(self.cfg), self.log, on_finish=None, task=copy.deepcopy(task),
-                           region=region, input_busy=self.input_busy,
+                           region=region, input_busy=self.input_busy, memory=mem,
                            on_event=lambda kind, ag, msg, **kw: self.ui(
                                lambda: self._on_agent_event(kind, ag, msg, **kw)))
         self.agent.start()
+        self.panel.start(self.agent, task.title)
+        self._set_base_mood()
         self._refresh_tasks()
         self._refresh_status()
 
     def _on_agent_event(self, kind: str, ag: Agent, msg: str, **kw):
         task = self.tasks.get(ag.task.id) if ag.task else None
         name = self.cfg.assistant_name or APP_TITLE
+        if kind == "step":
+            self.panel.on_step(msg)
+            return
+        if kind in ("question", "answered", "paused", "resumed", "restart"):
+            self.panel.on_event(kind)
         if kind == "question" and task:
             task.status, task.question = "waiting", msg
             self.tasks.save()
@@ -1267,6 +1472,10 @@ class App:
             self.notifier.dismiss(f"q-{task.id}")
         self.current = None
         self.agent = None
+        self.panel.finish(status, reason)
+        winutil.include_in_capture(self.root)
+        self._mood({"done": "happy", "blocked": "sad", "failed": "sad"}.get(status, "idle"), hold=6)
+        self._set_base_mood()
         title = task.title if task else ag.title
         name = self.cfg.assistant_name or APP_TITLE
         kind, head = {
@@ -1329,6 +1538,8 @@ class App:
                 if nxt:
                     self._start_task(nxt)
             self._refresh_status()
+            if int(time.time()) % 15 == 0:
+                self._set_base_mood()
         finally:
             self.root.after(1000, self._tick)
 
@@ -1392,6 +1603,95 @@ class App:
         if not self.cfg.api_key:
             self.show_page("api")
         self._refresh_status()
+        self._mood("wave", hold=3.0)
+        self._set_base_mood()
+        self._offer_shortcut()
+        self.root.after(4000, self._check_updates)
+
+    # ================================================================ icon, lối tắt, bản mới
+    def _touch(self):
+        """Ghi nhận bạn vừa tương tác (để nhân vật thôi ngủ gật)."""
+        was_sleeping = time.time() - self.last_activity > 600
+        self.last_activity = time.time()
+        if was_sleeping:
+            self._set_base_mood()
+
+    def _icon_path(self) -> str:
+        return os.path.join(config_dir(), "fishyu.ico")
+
+    def _apply_icon(self):
+        """Icon cửa sổ / taskbar theo gói giao diện; lưu thêm file .ico cho lối tắt."""
+        try:
+            self.root.iconphoto(True, self.gallery.icon(64), self.gallery.icon(32))
+        except tk.TclError:
+            pass
+        if winutil.IS_WIN:
+            try:
+                ico = self.skin.icon_image(256)
+                ico.save(self._icon_path(), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64),
+                                                   (128, 128), (256, 256)])
+                self.root.iconbitmap(default=self._icon_path())
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _make_shortcut(self, where: str, quiet: bool = False):
+        import sys
+        icon = "" if getattr(sys, "frozen", False) else self._icon_path()
+        try:
+            lnk = winutil.create_shortcut(where, APP_TITLE, icon)
+        except OSError as e:
+            if not quiet:
+                messagebox.showerror("Tạo lối tắt", f"Không tạo được lối tắt: {e}")
+            return
+        place = "Desktop" if where == "Desktop" else "Start Menu"
+        self.notifier.notify("success", f"Đã thêm {APP_TITLE} vào {place}", lnk, force=True, sound=False)
+
+    def _offer_shortcut(self):
+        """Lần đầu chạy bản exe mà chưa có biểu tượng ngoài Desktop thì gợi ý tạo."""
+        import sys
+        if self.cfg.shortcut_offered or not winutil.IS_WIN or not getattr(sys, "frozen", False):
+            return
+        self.cfg.shortcut_offered = True
+        self.cfg.save()
+
+        def check():
+            exists = winutil.shortcut_exists("Desktop", APP_TITLE)
+            if not exists:
+                self.ui(lambda: self.notifier.notify(
+                    "info", "Tạo biểu tượng ngoài Desktop?",
+                    f"Để lần sau mở {APP_TITLE} chỉ cần nhấp đúp, không phải tìm.",
+                    actions=[("Tạo biểu tượng", lambda: self._make_shortcut("Desktop")),
+                             ("Thêm cả Start Menu", lambda: (self._make_shortcut("Desktop"),
+                                                             self._make_shortcut("Programs")))],
+                    timeout=None, force=True))
+        threading.Thread(target=check, daemon=True).start()
+
+    def _check_updates(self, manual: bool = False):
+        today = dt.date.today().isoformat()
+        if not manual and (not self.cfg.check_updates or self.cfg.last_update_check == today):
+            return
+        self.cfg.last_update_check = today
+        self.cfg.save()
+
+        def work():
+            rel = updates.latest_release()
+            if rel and updates.is_newer(rel["tag"]):
+                url = rel["exe"] or rel["url"]
+                self.ui(lambda: self.notifier.notify(
+                    "info", f"Có bản mới: {rel['name']}", f"Bạn đang dùng {APP_VERSION}. Tải bản mới về, "
+                    f"tắt {APP_TITLE} rồi chạy file mới — cấu hình được giữ nguyên.",
+                    actions=[("Tải về", lambda: self._open_url(url)),
+                             ("Xem có gì mới", lambda: self._open_url(rel["url"]))],
+                    timeout=None, force=True))
+            elif manual:
+                msg = (f"Bạn đang dùng bản mới nhất ({APP_VERSION})." if rel else
+                       "Không kiểm tra được (mất mạng hoặc GitHub không trả lời).")
+                self.ui(lambda: self.notifier.notify("info", "Kiểm tra bản mới", msg, force=True, sound=False))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _open_url(self, url: str):
+        import webbrowser
+        webbrowser.open(url)
 
     def _on_close(self):
         if self.agent and self.agent.is_alive():
@@ -1401,6 +1701,7 @@ class App:
         self._read_from_ui(silent=True)
         self.tasks.save()
         self.notifier.clear()
+        self.panel.destroy()
         self.root.destroy()
 
 
@@ -1552,6 +1853,7 @@ class TaskDialog:
 
 
 def main():
+    winutil.set_app_id()  # trước khi tạo cửa sổ: taskbar dùng icon Fishyu
     root = tk.Tk()
     App(root)
     root.mainloop()
