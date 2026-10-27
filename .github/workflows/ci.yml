@@ -26,7 +26,30 @@ jobs:
       - name: Thử đóng gói Fishyu.exe
         run: |
           pip install pyinstaller
-          pyinstaller --noconfirm --clean --onefile --windowed --name Fishyu --icon assets/fishyu.ico --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name Fishyu --icon assets/fishyu.ico --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --collect-all uiautomation app.py
+      - name: Thử Fishyu.exe chạy code (chế độ Làm với file) và đọc giao diện (UI Automation)
+        shell: pwsh
+        run: |
+          $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ws"
+          @'
+          import csv, sqlite3, statistics
+          import docx, openpyxl
+          from PIL import Image
+          import uia
+          import edge_tts, voice, filetools, companion, activity
+          wb = openpyxl.Workbook(); wb.active.append(["Tổng", 1]); wb.save("t.xlsx")
+          d = docx.Document(); d.add_paragraph("xin chào"); d.save("t.docx")
+          open("t.txt", "w").write("tiếng Việt")
+          print("SMOKE OK", uia.available())
+          with uia.ThreadInit():
+              print("elements:", len(uia.snapshot((0, 0, 1024, 768))))
+          '@ | Set-Content -Encoding utf8 "$d\smoke.py"
+          $p = Start-Process -FilePath dist\Fishyu.exe -ArgumentList "--run-script", "$d\smoke.py", "$d\out.txt" -WorkingDirectory $d -Wait -PassThru
+          Get-Content -Encoding utf8 "$d\out.txt"
+          if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
+          if (-not (Select-String -Path "$d\out.txt" -Pattern "SMOKE OK True" -Quiet)) { throw "smoke output missing" }
+          if (-not (Test-Path "$d\t.xlsx") -or -not (Test-Path "$d\t.docx")) { throw "files not created" }
+          if ((Get-Content -Encoding utf8 "$d\t.txt") -ne "tiếng Việt") { throw "utf-8 text broken" }
       - name: Tải exe lên Artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

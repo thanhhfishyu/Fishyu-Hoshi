@@ -75,6 +75,7 @@ class Executor:
         self.input_busy = input_busy or threading.Event()
         self.focus_point: tuple[int, int] | None = None   # nơi click gần nhất (cửa sổ nhận phím)
         self.allow_apps = allow_apps        # Việc chung: được mở / chuyển ứng dụng
+        self.elements: dict = {}            # phần tử giao diện (UI Automation) của bước hiện tại, theo id
         self.fit_windows = fit_windows      # mở xong thì đưa cửa sổ vào khớp vùng làm việc
 
     # ------------------------------------------------------------ helpers
@@ -292,8 +293,69 @@ class Executor:
                 return "đã mở " + self._use_window(win)
         raise ValueError(f"đã gọi mở \"{name}\" nhưng chưa thấy cửa sổ mới sau 15 giây")
 
+    # ------------------------------------------------------------ thao tác theo phần tử giao diện
+    def _element(self, action: dict):
+        try:
+            eid = int(action.get("id"))
+        except (TypeError, ValueError):
+            raise ValueError("thiếu id phần tử") from None
+        e = self.elements.get(eid)
+        if e is None:
+            raise ValueError(f"không có phần tử [{eid}] trong danh sách mới nhất — xem lại danh sách")
+        if not e.enabled:
+            raise ValueError(f"phần tử [{eid}] đang bị vô hiệu hoá")
+        return e
+
+    def _norm_center(self, e) -> tuple[float, float]:
+        import uia
+        return uia.to_norm(self.region, *e.center)
+
+    def click_element(self, action: dict) -> str:
+        import uia
+        e = self._element(action)
+        label = f'[{e.id}] {e.kind} "{e.name[:40]}"'
+        if e.kind not in ("Edit", "Document", "Cell", "Slider"):
+            how = uia.do_click(e)
+            if how:
+                self.focus_point = e.center
+                return f"{how} {label}"
+        nx, ny = self._norm_center(e)
+        self.click(nx, ny)
+        return f"click {label}"
+
+    def set_text(self, action: dict) -> str:
+        import uia
+        e = self._element(action)
+        text = str(action.get("text", ""))
+        label = f'[{e.id}] {e.kind} "{e.name[:40]}"'
+        if uia.do_set_text(e, text):
+            self.focus_point = e.center
+            return f"điền {len(text)} ký tự vào {label}"
+        nx, ny = self._norm_center(e)       # không hỗ trợ điền thẳng → bấm vào rồi gõ như người
+        self.click(nx, ny)
+        self._sleep(0.15)
+        if "ctrl+a" in self.allowed_keys:   # thay toàn bộ nội dung cũ, giống điền thẳng
+            self.key("ctrl+a")
+        self.type_text(text)
+        return f"gõ {len(text)} ký tự vào {label}"
+
+    def select_element(self, action: dict) -> str:
+        import uia
+        e = self._element(action)
+        if uia.do_select(e):
+            return f'chọn [{e.id}] {e.kind} "{e.name[:40]}"'
+        nx, ny = self._norm_center(e)
+        self.click(nx, ny)
+        return f'click chọn [{e.id}] {e.kind} "{e.name[:40]}"'
+
     def _run(self, action: dict) -> str:
         t = str(action.get("type", "")).lower()
+        if t == "click_element":
+            return self.click_element(action)
+        if t == "set_text":
+            return self.set_text(action)
+        if t == "select_element":
+            return self.select_element(action)
         if t in ("open_app", "switch_app"):
             name = str(action.get("name") or action.get("app") or action.get("text") or "")
             return self.open_app(name) if t == "open_app" else self.switch_app(name)

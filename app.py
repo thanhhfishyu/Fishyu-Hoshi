@@ -5,13 +5,20 @@ import copy
 import datetime as dt
 import os
 import queue
+import sys
 import threading
 import time
-import tkinter as tk
-from collections import deque
-from tkinter import messagebox, simpledialog, ttk
 
-import winutil
+if len(sys.argv) > 2 and sys.argv[1] == "--run-script":
+    # Fishyu.exe --run-script <file.py> <output.txt>: chạy đoạn code trợ lý viết (đã được bạn duyệt), không mở giao diện
+    import script_runner
+    sys.exit(script_runner.main(sys.argv[2:]))
+
+import tkinter as tk  # noqa: E402
+from collections import deque  # noqa: E402
+from tkinter import filedialog, messagebox, simpledialog, ttk  # noqa: E402
+
+import winutil  # noqa: E402
 
 winutil.enable_dpi_awareness()  # phải gọi trước khi tạo cửa sổ Tk
 
@@ -22,6 +29,9 @@ import region as regionmod  # noqa: E402
 import skins  # noqa: E402
 import updates  # noqa: E402
 from agent import Agent  # noqa: E402
+from approve import ApprovalDialog  # noqa: E402
+from companion_page import CompanionMixin  # noqa: E402
+from voice_ui import VoiceMixin  # noqa: E402
 from look import LookMixin  # noqa: E402
 from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
@@ -51,6 +61,7 @@ IMAGE_SIZES = ["1024", "1280", "1600"]
 # chỉ dùng ký tự trong mặt phẳng cơ bản (BMP): Tk 8.6 trên Windows hiển thị emoji ngoài BMP không ổn định
 PAGES = [
     ("chat", "✉", "Trò chuyện"),
+    ("companion", "♥", "Đồng hành"),
     ("tasks", "☰", "Công việc"),
     ("study", "✎", "Tự học"),
     ("look", "✿", "Giao diện"),
@@ -64,19 +75,22 @@ NUMERIC = {
     "wpm_min": (int, 5, 200), "wpm_max": (int, 5, 200), "min_interval": (float, 0, 120),
     "max_steps": (int, 10, 5000), "max_pages": (int, 1, 999), "max_restarts": (int, 1, 20),
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
-    "pet_size": (int, 60, 400),
+    "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
+    "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60), "voice_rate": (int, -50, 50),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
-         "pet_watch_keys"]
-STRINGS = ["user_name", "assistant_name", "assistant_pronouns"]
+         "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
+         "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
+         "voice_autosend"]
+STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin):
+class App(LookMixin, CompanionMixin, VoiceMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -94,6 +108,7 @@ class App(LookMixin):
         self.chat = chatmod.ChatStore()
         self.input_busy = threading.Event()
         self.agent: Agent | None = None
+        self.approval: ApprovalDialog | None = None
         self.current: Task | None = None
         self.countdown: dict | None = None
         self.queue_running = False
@@ -109,6 +124,8 @@ class App(LookMixin):
         self.panel = LivePanel(self)
         self.pet = DesktopPet(self)
         self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
+        self._init_companion()
+        self._init_voice()
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
@@ -179,7 +196,8 @@ class App(LookMixin):
         self._build_statusbar(content)
 
         self.pages = {}
-        builders = {"chat": self._page_chat, "tasks": self._page_tasks, "study": self._page_study,
+        builders = {"chat": self._page_chat, "companion": self._page_companion, "tasks": self._page_tasks,
+                    "study": self._page_study,
                     "look": self._page_look, "api": self._page_api, "settings": self._page_settings,
                     "log": self._page_log}
         for key, *_ in PAGES:
@@ -198,6 +216,12 @@ class App(LookMixin):
     # ================================================================ chế độ Chill / Làm việc
     def _busy(self) -> bool:
         return bool((self.agent and self.agent.is_alive()) or self.countdown)
+
+    def _screen_busy(self) -> bool:
+        """Đang (sắp) dùng chuột / bàn phím trên màn hình — chế độ Làm với file thì không."""
+        if self.countdown:
+            return True
+        return bool(self.agent and self.agent.is_alive() and self.agent.mode != "tools")
 
     def _show_mode(self):
         for m, b in getattr(self, "mode_btns", {}).items():
@@ -224,7 +248,7 @@ class App(LookMixin):
 
     def _sync_pet(self):
         """Hiện nhân vật nổi khi ở chế độ Chill và Fishyu không bận làm việc."""
-        want = self.cfg.pet_enabled and self.cfg.pet_mode == "chill" and not self._busy()
+        want = self.cfg.pet_enabled and self.cfg.pet_mode == "chill" and not self._screen_busy()
         if want and not self.pet.visible:
             self.pet.show()
         elif not want and self.pet.visible:
@@ -256,6 +280,8 @@ class App(LookMixin):
             self.root.after(50, lambda: self.chat_input.focus_set())
         if key == "tasks":
             self._refresh_tasks()
+        if key == "companion":
+            self._refresh_companion(full=True)
 
     def _header(self, parent, title: str, subtitle: str = "", right=None) -> ttk.Frame:
         h = ttk.Frame(parent)
@@ -334,6 +360,8 @@ class App(LookMixin):
         ttk.Checkbutton(comp, text="Gửi kèm ảnh vùng làm việc để bạn ấy nhìn thấy màn hình",
                         variable=self.v_chat_img, style="Card.TCheckbutton"
                         ).grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.btn_mic = ttk.Button(comp, text="●  Nói", style="Ghost.TButton", command=self._toggle_mic)
+        self.btn_mic.grid(row=1, column=1, sticky="e", pady=(8, 0), padx=(0, 8))
         self.btn_send = ttk.Button(comp, text="Gửi  ➤", style="Accent.TButton", command=self._send_chat)
         self.btn_send.grid(row=1, column=2, sticky="e", pady=(8, 0))
 
@@ -505,6 +533,8 @@ class App(LookMixin):
             with_img = False
         self.chat_input.set_value("")
         self.chat.add("user", text, image=with_img)
+        self.last_chat_at = time.time()
+        self.stats.on_chat()
         self.chat_busy = True
         self._touch()
         self._mood("think", hold=None)
@@ -512,7 +542,8 @@ class App(LookMixin):
         self._render_chat()
         cfg = copy.deepcopy(self.cfg)
         mem = self.memory.text() if cfg.memory_enabled else ""
-        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem)
+        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem,
+                                                  status=self._companion_status())
         region = tuple(cfg.region) if with_img and cfg.region else None
 
         def work():
@@ -543,6 +574,8 @@ class App(LookMixin):
                    hold=4.0)
         if self.pet.visible and not winutil.app_is_foreground(self.root):
             self.pet.say(reply)
+        if not error:
+            self._speak(reply)
         self._set_base_mood()
         if self.cfg.notify_chat and not winutil.app_is_foreground(self.root):
             actions = [("Mở trò chuyện", lambda: (self._bring_to_front(), self.show_page("chat")))]
@@ -569,6 +602,8 @@ class App(LookMixin):
             pass
         task = Task(title=t.get("title", "Việc mới"), instruction=t.get("instruction", ""),
                     mode=t.get("mode", "general"), schedule=sched)
+        if task.mode == "tools":
+            edit = True   # cần bạn chọn thư mục làm việc trước
 
         def done(saved: Task | None):
             if saved:
@@ -666,6 +701,10 @@ class App(LookMixin):
                    ).pack(side="left")
         ttk.Label(moves, text="thứ tự làm", style="CardMuted.TLabel").pack(side="left", padx=(4, 0))
         self.b_del = ttk.Button(moves, text="Xoá", style="Ghost.TButton", command=self._delete_selected)
+        self.d_restore = ttk.Frame(det, style="Card.TFrame")
+        self.d_restore.grid(row=5, column=0, sticky="ew", pady=(6, 0))
+        self.b_restore = ttk.Button(self.d_restore, text="↶ Khôi phục file như trước khi làm", style="Ghost.TButton",
+                                    command=self._restore_selected)
 
     def _selected_task(self) -> Task | None:
         sel = self.tree.selection() if hasattr(self, "tree") else ()
@@ -696,7 +735,7 @@ class App(LookMixin):
 
     def _show_task_detail(self):
         t = self._selected_task()
-        for b in (self.b_run, self.b_answer, self.b_edit, self.b_retry, self.b_del):
+        for b in (self.b_run, self.b_answer, self.b_edit, self.b_retry, self.b_restore, self.b_del):
             b.pack_forget()
         self.d_text.configure(state="normal")
         self.d_text.delete("1.0", "end")
@@ -706,7 +745,9 @@ class App(LookMixin):
             self.d_text.configure(state="disabled")
             return
         self.d_title.configure(text=t.title)
-        meta = [MODES.get(t.mode, t.mode), t.display_status(), REGION_MODES.get(t.region_mode, "")]
+        where = (os.path.basename(t.workspace.rstrip("\\/")) or t.workspace) if t.mode == "tools" else \
+            REGION_MODES.get(t.region_mode, "")
+        meta = [MODES.get(t.mode, t.mode), t.display_status(), where]
         if t.when():
             meta.append("hẹn " + t.display_when())
         if t.repeat != "none":
@@ -714,6 +755,8 @@ class App(LookMixin):
         if t.finished:
             meta.append("xong lúc " + t.finished[11:])
         self.d_meta.configure(text=" · ".join(m for m in meta if m))
+        if t.mode == "tools" and t.workspace:
+            self.d_text.insert("end", "Thư mục: " + t.workspace + "\n\n")
         if t.question:
             self.d_text.insert("end", "? Đang hỏi bạn:\n" + t.question + "\n\n")
         if t.result:
@@ -722,11 +765,15 @@ class App(LookMixin):
         self.d_text.configure(state="disabled")
         running = self.current is not None and self.current.id == t.id
         if t.status == "waiting" and running:
+            self.b_answer.configure(text="✓ Xem & duyệt" if t.question.startswith("Xin duyệt") else
+                                    "↩ Trả lời câu hỏi")
             self.b_answer.pack(side="left")
         elif t.status == "pending":
             self.b_run.pack(side="left")
         if t.status in FINAL:
             self.b_retry.pack(side="left", padx=(6, 0))
+            if t.mode == "tools" and t.backup and os.path.isdir(t.backup):
+                self.b_restore.pack(side="left")
         if not running:
             self.b_edit.pack(side="left", padx=(6, 0))
             self.b_del.pack(side="right")  # nằm ở hàng dưới, cạnh nút đổi thứ tự
@@ -770,7 +817,55 @@ class App(LookMixin):
         if n:
             self.log(f"Đã dọn {n} việc đã xong / đã dừng.")
 
+    def _open_approval(self, ag: Agent, change):
+        if change is None:
+            return
+        if self.approval is not None:
+            self.approval.close()
+
+        def closed(dlg):
+            if self.approval is dlg:
+                self.approval = None
+        self.approval = ApprovalDialog(self, ag, change, on_close=closed)
+
+    def _show_approval(self):
+        ag = self.agent
+        if self.approval is not None and self.approval.alive:
+            self.approval.show()
+        elif ag and ag.is_alive() and ag.waiting_change is not None:
+            self._open_approval(ag, ag.waiting_change)
+
+    def _restore_selected(self):
+        t = self._selected_task()
+        if not t or not t.backup or (self.current and self.current.id == t.id):
+            return
+        import filetools
+        info = filetools.backup_info(t.backup)
+        if not info:
+            messagebox.showwarning("Khôi phục", "Không tìm thấy bản sao lưu của việc này (có thể đã bị xoá).")
+            return
+        n = len(info.get("created_files", []))
+        if not messagebox.askyesno(
+                "Khôi phục thư mục",
+                f"Đưa các file trong\n{info['source']}\nvề như trước khi làm \"{t.title}\"?\n\n"
+                f"File trợ lý tạo ra ({n}) sẽ được bỏ đi. Trạng thái hiện tại vẫn được sao lưu thêm một bản, "
+                "đổi ý vẫn lấy lại được."):
+            return
+
+        def work():
+            try:
+                msg = filetools.restore(t.backup, self.log)
+                kind, head = "success", "Đã khôi phục thư mục"
+            except Exception as e:  # noqa: BLE001
+                msg, kind, head = str(e), "error", "Không khôi phục được"
+            self.log(f"{head}: {msg}")
+            self.ui(lambda: self.notifier.notify(kind, head, msg[:300], force=True))
+        threading.Thread(target=work, daemon=True).start()
+
     def _answer_dialog(self):
+        if self.agent and self.agent.is_alive() and self.agent.waiting_change is not None:
+            self._show_approval()
+            return
         if not (self.agent and self.agent.is_alive() and self.agent.waiting_question):
             return
         ans = simpledialog.askstring(self.cfg.assistant_name or APP_TITLE, self.agent.waiting_question,
@@ -984,6 +1079,7 @@ class App(LookMixin):
         self._check(act, 8, "Chế độ nhanh (rút ngắn thời gian chờ giữa các thao tác)", "fast_mode")
         self._check(act, 9, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
         self._check(act, 10, "Tự khởi động lại khi bị kẹt", "auto_restart")
+        self._check(act, 11, "Đọc cấu trúc giao diện của app (UI Automation) để bấm / điền chính xác hơn", "use_uia")
 
         pt = card(body, self.theme)
         pt.outer.pack(fill="x", pady=(0, 12))
@@ -1000,6 +1096,8 @@ class App(LookMixin):
         self._check(pt, 6, "Nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc bạn gõ, không biết gõ gì)", "pet_watch_keys")
         ttk.Button(pt, text="Gọi nhân vật về góc màn hình", style="Ghost.TButton",
                    command=self.pet.come_home).grid(row=7, column=0, sticky="w", pady=(8, 0))
+
+        self._voice_card(body)
 
         nt = card(body, self.theme)
         nt.outer.pack(fill="x", pady=(0, 12))
@@ -1413,6 +1511,8 @@ class App(LookMixin):
         pr = self.panel.rect()
         if pr:
             hard.append(pr)  # không đè lên bảng theo dõi
+        if self.approval is not None and self.approval.alive and self.approval.rect:
+            hard.append(self.approval.rect)  # không che hộp thoại xin phép
         try:
             if self.root.state() == "normal":
                 soft.append((self.root.winfo_rootx(), self.root.winfo_rooty(),
@@ -1439,8 +1539,12 @@ class App(LookMixin):
             problem = ("Chưa có API key", "Vào mục Kết nối AI để nhập key.", "api")
         elif not self.cfg.model:
             problem = ("Chưa chọn model", "Vào mục Kết nối AI để chọn model.", "api")
-        region = self._resolve_region(task)
-        if not problem and not region:
+        tools = task.mode == "tools"
+        region = None if tools else self._resolve_region(task)
+        if not problem and tools and not (task.workspace and os.path.isdir(task.workspace)):
+            problem = ("Chưa chọn thư mục làm việc" if not task.workspace else "Không tìm thấy thư mục làm việc",
+                       "Bấm Sửa ở việc này để chọn thư mục.", "tasks")
+        elif not problem and not tools and not region:
             problem = ("Chưa chọn vùng làm việc", "Chọn vùng mặc định ở mục Công việc hoặc Tự học.", "tasks")
         if problem:
             self.queue_running = False
@@ -1451,7 +1555,7 @@ class App(LookMixin):
             self._refresh_status()
             return False
 
-        delay = int(self.cfg.start_delay)
+        delay = 0 if tools else int(self.cfg.start_delay)   # làm với file không đụng chuột: khỏi đếm ngược
         self.countdown = {"task": task, "region": region, "left": delay}
         if delay <= 0:
             self._launch()
@@ -1494,10 +1598,16 @@ class App(LookMixin):
         task.runs += 1
         self.tasks.save()
         self.current = task
-        self.pet.hide()  # đang làm việc: ưu tiên công việc, nhân vật nổi tạm nghỉ
-        if task.region_mode == "fullscreen" or self._overlaps(region):
-            self.root.iconify()  # tránh để chính app lọt vào ảnh chụp
-        winutil.exclude_from_capture(self.root)  # mở app ra giữa chừng cũng không lọt vào mắt AI
+        if task.mode == "tools":
+            if self.pet.visible:   # không dùng chuột nên nhân vật ở lại làm cùng
+                self.pet.react("work", 4)
+                self.pet.say(f"Mình làm trong thư mục \"{os.path.basename(task.workspace)}\" nha — "
+                             "sửa gì cũng hỏi bạn trước!", 6)
+        else:
+            self.pet.hide()  # đang làm việc: ưu tiên công việc, nhân vật nổi tạm nghỉ
+            if task.region_mode == "fullscreen" or self._overlaps(region):
+                self.root.iconify()  # tránh để chính app lọt vào ảnh chụp
+            winutil.exclude_from_capture(self.root)  # mở app ra giữa chừng cũng không lọt vào mắt AI
         mem = self.memory.text(25) if self.cfg.memory_enabled else ""
         self.agent = Agent(copy.deepcopy(self.cfg), self.log, on_finish=None, task=copy.deepcopy(task),
                            region=region, input_busy=self.input_busy, memory=mem,
@@ -1515,8 +1625,19 @@ class App(LookMixin):
         if kind == "step":
             self.panel.on_step(msg)
             return
-        if kind in ("question", "answered", "paused", "resumed", "restart"):
+        if kind in ("question", "answered", "paused", "resumed", "restart", "approval"):
             self.panel.on_event(kind)
+        if kind == "approval":
+            self._open_approval(ag, kw.get("change"))
+            if task:
+                task.status, task.question = "waiting", f"Xin duyệt: {msg}"
+                self.tasks.save()
+                self.notifier.notify("question", f"{name} xin phép · {task.title}",
+                                     f"{msg}\nXem trước thay đổi rồi bấm Cho phép hoặc Không.",
+                                     actions=[("Xem & duyệt", self._show_approval)], key=f"q-{task.id}",
+                                     timeout=None, force=True)
+        elif kind == "answered" and self.approval is not None:
+            self.approval.close()
         if kind == "question" and task:
             task.status, task.question = "waiting", msg
             self.tasks.save()
@@ -1539,7 +1660,13 @@ class App(LookMixin):
     def _on_finished(self, ag: Agent, status: str, reason: str):
         task = self.tasks.get(ag.task.id) if ag.task else None
         follow = None
+        if self.approval is not None:
+            self.approval.close()
+        if status in ("done", "blocked", "failed"):
+            self.stats.on_task(status == "done")
         if task:
+            if ag.ws is not None and ag.ws.backup_dir:
+                task.backup = ag.ws.backup_dir
             follow = self.tasks.finish(task, status, reason)
             self.notifier.dismiss(f"q-{task.id}")
         self.current = None
@@ -1620,6 +1747,7 @@ class App(LookMixin):
                 if nxt:
                     self._start_task(nxt)
             self._refresh_status()
+            self._focus_tick()
             if int(time.time()) % 15 == 0:
                 self._set_base_mood()
         finally:
@@ -1632,7 +1760,9 @@ class App(LookMixin):
         ag = self.agent
         pend = self.tasks.pending_count()
         busy = bool(ag and ag.is_alive())
-        if busy and ag.waiting_question:
+        if busy and ag.waiting_change is not None:
+            text, dot = f"Đang chờ bạn duyệt thay đổi · {ag.title}", c["warning"]
+        elif busy and ag.waiting_question:
             text, dot = f"Đang chờ bạn trả lời · {ag.title}", c["warning"]
         elif busy:
             step = getattr(ag, "step", 0)
@@ -1783,6 +1913,10 @@ class App(LookMixin):
             self.agent.stop()
         self._read_from_ui(silent=True)
         self.tasks.save()
+        self.stats.save()
+        self.activity.save(force=True)
+        self.speaker.stop()
+        self.recorder.cancel()
         self.notifier.clear()
         self.panel.destroy()
         self.pet.destroy()
@@ -1802,8 +1936,8 @@ class TaskDialog:
         win.title("Giao việc mới" if self.is_new else "Sửa việc")
         win.configure(bg=c["bg"])
         win.transient(app.root)
-        win.minsize(620, 560)
-        win.geometry("680x640")
+        win.minsize(640, 600)
+        win.geometry("720x680")
 
         outer = ttk.Frame(win, padding=20)
         outer.pack(fill="both", expand=True)
@@ -1833,11 +1967,29 @@ class TaskDialog:
         self.v_mode = tk.StringVar(value=self.task.mode)
         ttk.Radiobutton(modes, text="Việc chung — văn phòng, tin nhắn, nhập liệu, soạn thảo…", value="general",
                         variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
+        ttk.Radiobutton(modes, text="Làm với file — đọc, sửa Excel / Word / CSV… và chạy code trong một thư mục, "
+                                    "hỏi bạn trước mỗi thay đổi (chính xác hơn nhìn màn hình)", value="tools",
+                        variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
         ttk.Radiobutton(modes, text="Tự học — bài học, bài kiểm tra trực tuyến", value="study",
                         variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
 
-        ttk.Label(body, text="Vùng làm việc", style="Card.TLabel").grid(row=4, column=0, sticky="nw", padx=(0, 14), pady=(10, 0))
-        regf = ttk.Frame(body, style="Card.TFrame")
+        # ---- thư mục (chế độ Làm với file) — cùng hàng với vùng làm việc, hiện thay cho nhau
+        self.lbl_ws = ttk.Label(body, text="Thư mục", style="Card.TLabel")
+        self.lbl_ws.grid(row=4, column=0, sticky="nw", padx=(0, 14), pady=(12, 0))
+        self.wsf = wsf = ttk.Frame(body, style="Card.TFrame")
+        wsf.grid(row=4, column=1, columnspan=2, sticky="ew", pady=(10, 0))
+        wsf.columnconfigure(0, weight=1)
+        self.v_ws = tk.StringVar(value=self.task.workspace)
+        ttk.Entry(wsf, textvariable=self.v_ws).grid(row=0, column=0, sticky="ew")
+        ttk.Button(wsf, text="Chọn thư mục…", style="Ghost.TButton", command=self._pick_folder
+                   ).grid(row=0, column=1, padx=(6, 0))
+        ttk.Label(wsf, text="Trợ lý chỉ đọc / sửa file trong thư mục này. Trước lần sửa đầu tiên, cả thư mục được "
+                            "sao lưu — khôi phục được bằng một nút.", style="CardMuted.TLabel", wraplength=480,
+                  justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        self.lbl_reg = ttk.Label(body, text="Vùng làm việc", style="Card.TLabel")
+        self.lbl_reg.grid(row=4, column=0, sticky="nw", padx=(0, 14), pady=(10, 0))
+        self.regf = regf = ttk.Frame(body, style="Card.TFrame")
         regf.grid(row=4, column=1, columnspan=2, sticky="w", pady=(10, 0))
         self.v_region = tk.StringVar(value=self.task.region_mode)
         ttk.Radiobutton(regf, text=f"Mặc định ({app._region_text(app.cfg.region)})", value="default",
@@ -1884,7 +2036,24 @@ class TaskDialog:
                        ).pack(side="right", padx=(0, 8))
         ttk.Button(btns, text="Huỷ", style="Ghost.TButton", command=win.destroy).pack(side="right")
         win.bind("<Escape>", lambda e: win.destroy())
+        self.v_mode.trace_add("write", lambda *_: self._mode_changed())
+        self._mode_changed()
         win.after(50, lambda: (win.grab_set(), win.focus_force()))
+
+    def _mode_changed(self):
+        tools = self.v_mode.get() == "tools"
+        for w in (self.lbl_ws, self.wsf):
+            w.grid() if tools else w.grid_remove()
+        for w in (self.lbl_reg, self.regf):
+            w.grid_remove() if tools else w.grid()
+
+    def _pick_folder(self):
+        start = self.v_ws.get().strip()
+        path = filedialog.askdirectory(parent=self.win, title="Chọn thư mục cho trợ lý làm việc",
+                                       initialdir=start if os.path.isdir(start) else os.path.expanduser("~"),
+                                       mustexist=True)
+        if path:
+            self.v_ws.set(os.path.normpath(path))
 
     def _pick(self):
         self.win.withdraw()
@@ -1910,7 +2079,20 @@ class TaskDialog:
         except ValueError as e:
             messagebox.showwarning("Hẹn giờ", str(e), parent=self.win)
             return
-        if self.v_region.get() == "custom" and not self.custom_region:
+        mode = self.v_mode.get()
+        ws = os.path.normpath(self.v_ws.get().strip()) if self.v_ws.get().strip() else ""
+        if mode == "tools":
+            if not ws or not os.path.isdir(ws):
+                messagebox.showwarning("Thư mục", "Bấm \"Chọn thư mục…\" để chọn thư mục trợ lý được làm việc.",
+                                       parent=self.win)
+                return
+            if os.path.dirname(ws) == ws or os.path.normcase(ws) in {
+                    os.path.normcase(os.path.expanduser("~")), os.path.normcase(os.environ.get("SystemRoot", "/x"))}:
+                if not messagebox.askyesno("Thư mục rất rộng", f"\"{ws}\" là cả ổ đĩa / thư mục người dùng / "
+                                           "thư mục hệ thống. Nên chọn một thư mục nhỏ chỉ chứa file cần làm. "
+                                           "Vẫn dùng thư mục này?", parent=self.win):
+                    return
+        elif self.v_region.get() == "custom" and not self.custom_region:
             messagebox.showwarning("Vùng làm việc", "Bấm \"Chọn…\" để chọn vùng riêng.", parent=self.win)
             return
         try:
@@ -1918,7 +2100,8 @@ class TaskDialog:
         except (tk.TclError, ValueError):
             steps = 0
         t = self.task
-        t.title, t.instruction, t.mode = title, instr, self.v_mode.get()
+        t.title, t.instruction, t.mode = title, instr, mode
+        t.workspace = ws if mode == "tools" else t.workspace
         t.region_mode = self.v_region.get()
         t.region = self.custom_region if t.region_mode == "custom" else None
         t.schedule = when.strftime(TIME_FMT) if when else ""

@@ -51,7 +51,7 @@ class LookMixin:
         states.pack(anchor="w")
         for i, st in enumerate(skins.ALL_STATES):
             have = st in sk.states
-            b = ttk.Button(states, text=st if have else f"{st} (idle)", style="Chip.TButton",
+            b = ttk.Button(states, text=st if have else f"{st} → {sk.spec(st)[0]}", style="Chip.TButton",
                            command=lambda s=st: self.look_sprite.play(s, hold=4.0))
             b.grid(row=i // 5, column=i % 5, sticky="ew", padx=(0, 6), pady=2)
         if sk.persona and not sk.builtin:

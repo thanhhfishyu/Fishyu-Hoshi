@@ -30,6 +30,14 @@ STATES = {  # tên: (số khung, khung/giây, lặp lại)
     "drag": (8, 10, True),
     "type": (10, 10, True),
     "sit": (12, 6, True),
+    # ---- tương tác (xoa đầu, chọc, cho ăn, chơi, cổ vũ, vươn vai, ngáp)
+    "pat": (10, 10, True),
+    "poke": (8, 14, False),
+    "eat": (12, 10, True),
+    "dance": (12, 12, True),
+    "cheer": (10, 12, True),
+    "stretch": (12, 8, False),
+    "yawn": (12, 8, False),
 }
 FACING = "left"  # chú cá được vẽ quay mặt sang trái (app tự lật khi đi sang phải)
 
@@ -80,10 +88,26 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         bob = 0
     elif state == "sit":
         bob = 26 * K + math.sin(2 * math.pi * t) * 3 * K
+    elif state == "dance":
+        bob = -abs(math.sin(2 * math.pi * t * 2)) * 20 * K
+    elif state == "cheer":
+        bob = -abs(math.sin(2 * math.pi * t)) * 46 * K
+    elif state == "stretch":
+        bob = -math.sin(math.pi * t) * 18 * K
+    elif state in ("poke", "eat", "yawn", "pat"):
+        bob = math.sin(2 * math.pi * t) * 4 * K
     cx, cy = int(S * 0.44), int(S * 0.6 + bob)
     rx, ry = int(S * 0.27), int(S * 0.235)
     if state == "sit":
         rx, ry = int(S * 0.285), int(S * 0.21)  # ngồi: hơi bẹt xuống
+    elif state == "pat":   # được xoa: hơi bẹp xuống theo nhịp tay
+        sq = math.sin(2 * math.pi * t * 2)
+        rx, ry = int(rx * (1.05 + 0.03 * sq)), int(ry * (0.93 - 0.04 * sq))
+        cy += int(S * 0.235) - ry
+    elif state == "stretch":  # vươn vai: dài ra rồi co lại
+        st = math.sin(math.pi * t)
+        rx, ry = int(rx * (1 - 0.08 * st)), int(ry * (1 + 0.2 * st))
+        cy += int(S * 0.235) - ry
 
     # bóng dưới chân
     if state not in ("fall", "drag", "climb"):
@@ -129,6 +153,15 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
     elif state == "drag":
         ang = -2.0 + math.sin(2 * math.pi * t) * 0.3
         fx, fy = cx - rx + 44 * K, cy - 14 * K
+    elif state == "dance":   # vây vẫy lên xuống theo nhạc (góc 0.9 ≈ giơ lên phía trên bên trái)
+        ang = 0.25 + math.sin(2 * math.pi * t * 2) * 0.65
+        fx, fy = cx - rx + 30 * K, cy
+    elif state in ("cheer", "stretch"):
+        ang = 0.95 + (math.sin(2 * math.pi * t * 2) * 0.25 if state == "cheer" else 0.15 * math.sin(math.pi * t))
+        fx, fy = cx - rx + 34 * K, cy - 16 * K
+    elif state == "eat":
+        ang = 0.3
+        fx, fy = cx - rx + 30 * K, cy + 34 * K
     L = 86 * K
     p2 = (fx + math.cos(ang + math.pi) * L, fy + math.sin(ang + math.pi) * L)
     p3 = (fx + math.cos(ang + math.pi + 0.55) * L * 0.8, fy + math.sin(ang + math.pi + 0.55) * L * 0.8)
@@ -137,13 +170,17 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
     # mắt
     ex1, ex2, ey = cx - 78 * K, cx + 44 * K, cy - 30 * K
     erx, ery = 40 * K, 46 * K
-    closed = (state == "idle" and i % n in (9,)) or state == "sleep"
-    happy_eyes = state in ("happy", "wave")
+    closed = (state == "idle" and i % n in (9,)) or state in ("sleep", "stretch", "yawn")
+    happy_eyes = state in ("happy", "wave", "pat", "dance", "cheer")
     look = {"think": (-12 * K, -16 * K), "work": (6 * K, 14 * K), "ask": (0, -6 * K),
             "type": (-10 * K, 18 * K), "fall": (0, -14 * K), "drag": (0, -10 * K), "climb": (-14 * K, 0),
-            "walk": (-14 * K, 2 * K)}.get(state, (0, 0))
+            "walk": (-14 * K, 2 * K), "eat": (-16 * K, 14 * K)}.get(state, (0, 0))
     for ex in (ex1, ex2):
-        if closed:
+        if state == "poke":   # nhắm tịt mắt kiểu > <
+            sgn = 1 if ex == ex1 else -1
+            d.line([(ex - sgn * 24 * K, ey - 22 * K), (ex + sgn * 20 * K, ey), (ex - sgn * 24 * K, ey + 22 * K)],
+                   fill=INK, width=lw + 2 * K, joint="curve")
+        elif closed:
             d.arc((ex - erx, ey - 10 * K, ex + erx, ey + 30 * K), 200, 340, fill=INK, width=lw)
         elif happy_eyes:
             d.arc((ex - erx, ey - 10 * K, ex + erx, ey + 50 * K), 200, 340, fill=INK, width=lw + 2 * K)
@@ -167,9 +204,22 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         o = abs(math.sin(math.pi * i / 4))
         d.ellipse((mx - 22 * K, my - 6 * K, mx + 22 * K, my + int((8 + 26 * o) * K)), fill=(170, 60, 80),
                   outline=INK, width=lw // 2)
-    elif state in ("happy", "wave"):
+    elif state in ("happy", "wave", "dance", "cheer"):
         d.chord((mx - 34 * K, my - 22 * K, mx + 34 * K, my + 30 * K), 0, 180, fill=(190, 70, 90),
                 outline=INK, width=lw // 2)
+    elif state == "pat":
+        d.chord((mx - 24 * K, my - 14 * K, mx + 24 * K, my + 20 * K), 0, 180, fill=(190, 70, 90),
+                outline=INK, width=lw // 2)
+    elif state in ("poke", "stretch"):
+        d.ellipse((mx - 12 * K, my, mx + 12 * K, my + 22 * K), fill=(170, 60, 80), outline=INK, width=lw // 2)
+    elif state == "eat":   # nhai nhóp nhép
+        o = abs(math.sin(2 * math.pi * t * 2))
+        d.ellipse((mx - 20 * K, my - 4 * K, mx + 20 * K, my + int((6 + 22 * o) * K)), fill=(170, 60, 80),
+                  outline=INK, width=lw // 2)
+    elif state == "yawn":  # há to rồi khép lại
+        o = math.sin(math.pi * t)
+        w, h = (16 + 18 * o) * K, (8 + 62 * o) * K
+        d.ellipse((mx - w, my - 10 * K, mx + w, my - 10 * K + h), fill=(150, 50, 72), outline=INK, width=lw // 2)
     elif state == "sad":
         d.arc((mx - 26 * K, my, mx + 26 * K, my + 36 * K), 200, 340, fill=INK, width=lw)
     elif state == "ask" or state == "think":
@@ -233,6 +283,60 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
             ky = S - 70 * K
             d.rounded_rectangle((kx, ky, kx + 48 * K, ky + 30 * K), radius=6 * K,
                                 fill=(91, 87, 217, 200) if on else (180, 186, 205, 160))
+    elif state == "pat":   # bàn tay xoa đầu + tim bay lên
+        hx = cx - 30 * K + math.sin(2 * math.pi * t * 2) * 46 * K
+        hy = cy - ry - 34 * K
+        d.rounded_rectangle((hx - 70 * K, hy - 26 * K, hx + 70 * K, hy + 34 * K), radius=30 * K,
+                            fill=(255, 226, 205), outline=INK, width=lw // 2)
+        for k in range(3):
+            d.line((hx - 40 * K + k * 34 * K, hy + 10 * K, hx - 40 * K + k * 34 * K, hy + 32 * K), fill=INK,
+                   width=lw // 2)
+        for k in range(2):
+            ph = (t + k * 0.5) % 1.0
+            _heart(d, cx + 120 * K + k * 50 * K, cy - ry - 20 * K - ph * 120 * K, (18 + 6 * k) * K,
+                   (255, 110, 150, int(255 * (1 - ph))))
+    elif state == "poke":  # dấu ! và vệt rung
+        qx, qy = cx + rx - 20 * K, cy - ry - 50 * K
+        d.rounded_rectangle((qx - 12 * K, qy - 60 * K, qx + 12 * K, qy + 10 * K), radius=10 * K, fill=(235, 90, 90))
+        d.ellipse((qx - 13 * K, qy + 24 * K, qx + 13 * K, qy + 50 * K), fill=(235, 90, 90))
+        for k in range(3):
+            yy = cy - 50 * K + k * 50 * K
+            d.line((cx - rx - 60 * K, yy, cx - rx - 22 * K, yy - 10 * K), fill=(150, 170, 210, 200), width=lw)
+    elif state == "eat":   # cơm nắm nhỏ dần theo từng miếng
+        left = 1 - (i // 3) / (n // 3 + 1)
+        fx0, fy0 = mx - 110 * K, my + 10 * K
+        r = int(56 * K * max(0.25, left))
+        d.polygon([(fx0, fy0 - r), (fx0 - r, fy0 + r * 0.8), (fx0 + r, fy0 + r * 0.8)], fill=(250, 250, 245),
+                  outline=INK, width=lw // 2)
+        d.rectangle((fx0 - r * 0.45, fy0 + r * 0.2, fx0 + r * 0.45, fy0 + r * 0.8), fill=(40, 60, 50))
+        for k in range(2):  # vụn cơm
+            ph = (t * 2 + k * 0.5) % 1.0
+            d.ellipse((fx0 + 20 * K + k * 30 * K, fy0 + 40 * K + ph * 80 * K, fx0 + 30 * K + k * 30 * K,
+                       fy0 + 50 * K + ph * 80 * K), fill=(250, 250, 245, int(255 * (1 - ph))))
+    elif state == "dance":  # nốt nhạc bay
+        for k in range(3):
+            ph = (t + k / 3) % 1.0
+            nx = cx - 160 * K + k * 150 * K + math.sin(2 * math.pi * ph) * 20 * K
+            ny = cy - ry - 30 * K - ph * 140 * K
+            _note(d, nx, ny, 16 * K, (91, 87, 217, int(255 * (1 - ph))), lw)
+    elif state == "cheer":  # kim tuyến rơi
+        colors = [(255, 120, 150), (255, 214, 90), (110, 200, 160), (120, 160, 255), (190, 130, 250)]
+        for k in range(12):
+            ph = (t + k / 12) % 1.0
+            px = (k * 83) % (S - 120 * K) + 60 * K
+            py = ph * (S * 0.7) + 20 * K
+            a = 2 * math.pi * (ph * 2 + k / 7)
+            w = abs(math.cos(a)) * 16 * K + 4 * K
+            d.rectangle((px - w / 2, py, px + w / 2, py + 22 * K), fill=colors[k % len(colors)] + (230,))
+    elif state == "stretch":  # vài tia "duỗi"
+        st = math.sin(math.pi * t)
+        if st > 0.5:
+            for k in (-1, 1):
+                d.line((cx + k * (rx + 30 * K), cy - ry, cx + k * (rx + 60 * K), cy - ry - 30 * K), fill=INK, width=lw)
+    elif state == "yawn":
+        o = math.sin(math.pi * t)
+        if o > 0.6:  # giọt nước mắt nhỏ ở khoé mắt
+            d.ellipse((ex2 + 30 * K, ey + 6 * K, ex2 + 46 * K, ey + 30 * K), fill=(120, 180, 255, 220))
     elif state == "fall":
         for k in range(3):  # vệt gió
             lx = cx - 60 * K + k * 60 * K
@@ -248,6 +352,11 @@ def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image
         im = im.rotate(math.sin(2 * math.pi * t) * 14, center=(cx, cy - ry - 40 * K), resample=Image.BICUBIC)
     elif state == "type":
         im = im.rotate(-6, center=(cx, S - 30 * K), resample=Image.BICUBIC)
+    elif state == "dance":
+        im = im.rotate(math.sin(2 * math.pi * t) * 12, center=(cx, S - 30 * K), resample=Image.BICUBIC)
+    elif state == "poke":  # giật mình, rung rồi dịu lại
+        im = im.rotate(12 * math.exp(-3 * t) * math.cos(6 * math.pi * t), center=(cx, S - 30 * K),
+                       resample=Image.BICUBIC)
     elif state == "climb":
         im = im.rotate(-90, center=(cx, cy), resample=Image.BICUBIC)   # đầu hướng lên trên
         box = im.getbbox()
@@ -267,6 +376,18 @@ def _star(d, x, y, r, color):
         rr = r if k % 2 == 0 else r * 0.45
         pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
     d.polygon(pts, fill=color)
+
+
+def _heart(d, x, y, r, color):
+    d.ellipse((x - r, y - r * 0.6, x, y + r * 0.4), fill=color)
+    d.ellipse((x, y - r * 0.6, x + r, y + r * 0.4), fill=color)
+    d.polygon([(x - r * 0.97, y), (x + r * 0.97, y), (x, y + r * 1.15)], fill=color)
+
+
+def _note(d, x, y, r, color, lw):
+    d.ellipse((x - r * 1.2, y - r * 0.8, x + r * 0.6, y + r * 0.8), fill=color)
+    d.line((x + r * 0.5, y, x + r * 0.5, y - r * 4), fill=color, width=lw)
+    d.line((x + r * 0.5, y - r * 4, x + r * 2, y - r * 3.2), fill=color, width=lw)
 
 
 def frames(state: str, body_hex: str | None = None) -> list[Image.Image]:

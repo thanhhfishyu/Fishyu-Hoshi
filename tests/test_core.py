@@ -173,6 +173,8 @@ class FakeExecutor:
         self.rng = random.Random(0)
         self.done = []
         self.allow_apps = kw.get("allow_apps", False)
+        self.elements = {}
+        self.focus_point = None
 
     def _sleep(self, s):
         pass

@@ -107,6 +107,26 @@ class SkinFallbackTests(unittest.TestCase):
         self.assertEqual(sk.spec("sit")[0], "idle")
         self.assertEqual(skins.builtin().facing, "left")
 
+    def test_per_state_facing_parsed(self):
+        import json
+        import tempfile
+
+        import skins
+        from PIL import Image
+        root = tempfile.mkdtemp()
+        for st in ("idle", "walk"):
+            os.makedirs(os.path.join(root, st))
+            Image.new("RGBA", (32, 32), (255, 0, 0, 255)).save(os.path.join(root, st, "00.png"))
+        with open(os.path.join(root, "skin.json"), "w") as f:
+            json.dump({"name": "T", "character": {"facing": "left", "states": {
+                "idle": {"frames": "idle", "facing": "front"}, "walk": {"frames": "walk"},
+                "talk": {"frames": "idle", "facing": "sideways"}}}}, f)
+        sk = skins.parse_manifest(root)
+        self.assertEqual(sk.states["idle"].facing, "front")
+        self.assertEqual(sk.states["walk"].facing, "")
+        self.assertEqual(sk.states["talk"].facing, "")
+        self.assertEqual(sk.facing, "left")
+
 
 if __name__ == "__main__":
     unittest.main()
