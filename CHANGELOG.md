@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 2.2.1
+- Gói nhân vật: mỗi trạng thái khai báo được hướng riêng (`"facing": "front"` cho tư thế nhìn thẳng — nhân vật nổi
+  không lật những tư thế này khi đi sang phía kia, giữ đúng tay cầm đồ và màu mắt hai bên).
+
 ## 2.2.0
 
 ### Mới
