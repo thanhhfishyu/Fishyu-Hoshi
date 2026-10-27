@@ -22,7 +22,7 @@ if exist dist\Fishyu.exe (
 )
 
 echo === Dong goi Fishyu.exe ===
-pyinstaller --noconfirm --clean --onefile --windowed --name Fishyu ^
+pyinstaller --noconfirm --clean --onefile --windowed --name Fishyu --icon assets\fishyu.ico ^
   --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 ^
   app.py || (pause & exit /b 1)
 
