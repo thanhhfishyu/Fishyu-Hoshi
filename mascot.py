@@ -1,0 +1,240 @@
+"""Nhân vật mặc định "Fishyu" (chú cá nhỏ) — vẽ bằng PIL, không cần file ảnh.
+
+Dùng làm gói giao diện có sẵn, và làm khung mẫu khi xuất "gói mẫu" để người dùng vẽ đè.
+Mỗi khung là ảnh RGBA 512×512, nhân vật nằm giữa, đáy gần mép dưới — đúng quy ước của gói giao diện.
+"""
+from __future__ import annotations
+
+import math
+
+from PIL import Image, ImageDraw
+
+SIZE = 512
+K = 2  # vẽ to gấp đôi rồi thu nhỏ cho mịn
+S = SIZE * K
+
+STATES = {  # tên: (số khung, khung/giây, lặp lại)
+    "idle": (12, 8, True),
+    "talk": (8, 10, True),
+    "think": (12, 8, True),
+    "work": (8, 10, True),
+    "happy": (10, 12, True),
+    "sad": (10, 8, True),
+    "ask": (10, 8, True),
+    "sleep": (12, 6, True),
+    "wave": (10, 10, True),
+}
+
+BODY = (142, 197, 255)
+BODY_DARK = (61, 111, 182)
+BELLY = (232, 244, 255)
+FIN = (111, 168, 240)
+CHEEK = (255, 159, 178)
+INK = (34, 45, 72)
+WHITE = (255, 255, 255)
+
+
+def _hex(c: str) -> tuple[int, int, int]:
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+def _mix(a, b, t):
+    return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))
+
+
+def frame(state: str, i: int, body: tuple[int, int, int] | None = None) -> Image.Image:
+    """Vẽ khung thứ i của trạng thái `state`."""
+    n = STATES.get(state, STATES["idle"])[0]
+    t = (i % n) / n
+    col = body or BODY
+    dark = _mix(col, BODY_DARK, 0.75) if body else BODY_DARK
+    fin = _mix(col, BODY_DARK, 0.25) if body else FIN
+    if state == "sad":
+        col = _mix(col, (170, 180, 200), 0.35)
+        fin = _mix(fin, (160, 170, 190), 0.35)
+
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")  # "RGBA": màu bán trong suốt được trộn lên, không khoét lỗ
+    lw = 9 * K // 2 * 2
+
+    # chuyển động chung
+    bob = math.sin(2 * math.pi * t) * 10 * K
+    if state == "happy":
+        bob = -abs(math.sin(2 * math.pi * t)) * 34 * K
+    elif state == "sleep":
+        bob = math.sin(2 * math.pi * t) * 5 * K
+    elif state == "sad":
+        bob = 14 * K + math.sin(2 * math.pi * t) * 3 * K
+    cx, cy = int(S * 0.44), int(S * 0.6 + bob)
+    rx, ry = int(S * 0.27), int(S * 0.235)
+
+    # bóng dưới chân
+    sh = int(rx * (0.9 - (abs(bob) / (60 * K)) * 0.3))
+    d.ellipse((cx - sh, S - 34 * K, cx + sh, S - 14 * K), fill=(20, 30, 60, 40))
+
+    # đuôi (bên phải), vẫy nhẹ
+    wag = math.sin(2 * math.pi * t * (2 if state in ("happy", "work") else 1)) * 16 * K
+    tx = cx + rx - 20 * K
+    tail = [(tx, cy), (tx + 120 * K, cy - 90 * K + wag), (tx + 96 * K, cy + wag * 0.3),
+            (tx + 120 * K, cy + 90 * K + wag)]
+    d.polygon(tail, fill=fin, outline=dark, width=lw)
+
+    # vây lưng
+    top = cy - ry
+    d.polygon([(cx - 70 * K, top + 26 * K), (cx - 10 * K, top - 70 * K), (cx + 60 * K, top + 20 * K)],
+              fill=fin, outline=dark, width=lw)
+
+    # thân + bụng
+    d.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=col, outline=dark, width=lw)
+    d.ellipse((cx - int(rx * 0.62), cy + int(ry * 0.05), cx + int(rx * 0.55), cy + int(ry * 0.92)), fill=BELLY)
+    # vệt sáng
+    d.ellipse((cx - int(rx * 0.7), cy - int(ry * 0.78), cx - int(rx * 0.35), cy - int(ry * 0.55)),
+              fill=(255, 255, 255, 150))
+
+    # vây bên (vẫy tay khi chào)
+    fx, fy = cx - rx + 34 * K, cy + 40 * K
+    ang = -0.4
+    if state == "wave":
+        ang = -1.9 + math.sin(2 * math.pi * t * 2) * 0.55
+        fx, fy = cx - rx + 50 * K, cy - 10 * K
+    elif state == "work":
+        ang = -0.9 + (0.35 if i % 2 else 0)
+    L = 86 * K
+    p2 = (fx + math.cos(ang + math.pi) * L, fy + math.sin(ang + math.pi) * L)
+    p3 = (fx + math.cos(ang + math.pi + 0.55) * L * 0.8, fy + math.sin(ang + math.pi + 0.55) * L * 0.8)
+    d.polygon([(fx, fy), p2, p3], fill=fin, outline=dark, width=lw)
+
+    # mắt
+    ex1, ex2, ey = cx - 78 * K, cx + 44 * K, cy - 30 * K
+    erx, ery = 40 * K, 46 * K
+    closed = (state == "idle" and i % n in (9,)) or state == "sleep"
+    happy_eyes = state in ("happy", "wave")
+    look = {"think": (-12 * K, -16 * K), "work": (6 * K, 14 * K), "ask": (0, -6 * K)}.get(state, (0, 0))
+    for ex in (ex1, ex2):
+        if closed:
+            d.arc((ex - erx, ey - 10 * K, ex + erx, ey + 30 * K), 200, 340, fill=INK, width=lw)
+        elif happy_eyes:
+            d.arc((ex - erx, ey - 10 * K, ex + erx, ey + 50 * K), 200, 340, fill=INK, width=lw + 2 * K)
+        else:
+            d.ellipse((ex - erx, ey - ery, ex + erx, ey + ery), fill=WHITE, outline=dark, width=lw // 2)
+            px, py = ex + look[0], ey + 6 * K + look[1]
+            d.ellipse((px - 24 * K, py - 28 * K, px + 24 * K, py + 28 * K), fill=INK)
+            d.ellipse((px - 14 * K, py - 20 * K, px - 2 * K, py - 6 * K), fill=WHITE)
+            d.ellipse((px + 6 * K, py + 6 * K, px + 12 * K, py + 12 * K), fill=WHITE)
+        if state == "sad":  # lông mày buồn
+            d.line((ex - 30 * K, ey - ery - 6 * K, ex + 26 * K, ey - ery - 24 * K) if ex == ex1 else
+                   (ex - 26 * K, ey - ery - 24 * K, ex + 30 * K, ey - ery - 6 * K), fill=INK, width=lw)
+
+    # má hồng
+    for mx in (ex1 - 20 * K, ex2 + 30 * K):
+        d.ellipse((mx - 26 * K, ey + 44 * K, mx + 26 * K, ey + 66 * K), fill=CHEEK + (200,))
+
+    # miệng
+    mx, my = (ex1 + ex2) // 2, ey + 74 * K
+    if state == "talk":
+        o = abs(math.sin(math.pi * i / 4))
+        d.ellipse((mx - 22 * K, my - 6 * K, mx + 22 * K, my + int((8 + 26 * o) * K)), fill=(170, 60, 80),
+                  outline=INK, width=lw // 2)
+    elif state in ("happy", "wave"):
+        d.chord((mx - 34 * K, my - 22 * K, mx + 34 * K, my + 30 * K), 0, 180, fill=(190, 70, 90),
+                outline=INK, width=lw // 2)
+    elif state == "sad":
+        d.arc((mx - 26 * K, my, mx + 26 * K, my + 36 * K), 200, 340, fill=INK, width=lw)
+    elif state == "ask" or state == "think":
+        d.ellipse((mx - 10 * K, my, mx + 10 * K, my + 18 * K), fill=INK)
+    elif state == "sleep":
+        d.ellipse((mx - 8 * K, my + 2 * K, mx + 8 * K, my + 14 * K), fill=INK)
+    else:
+        d.arc((mx - 26 * K, my - 24 * K, mx + 26 * K, my + 14 * K), 30, 150, fill=INK, width=lw)
+
+    # chi tiết theo trạng thái
+    if state == "think":
+        for k in range(3):
+            if (i // 3) % 4 >= k:
+                r = (10 + 8 * k) * K
+                bx, by = cx + 90 * K + k * 50 * K, cy - ry - 30 * K - k * 52 * K
+                d.ellipse((bx - r, by - r, bx + r, by + r), fill=WHITE, outline=dark, width=lw // 2)
+    elif state == "work":
+        lx, ly = cx - 20 * K, cy + ry - 40 * K
+        d.rounded_rectangle((lx - 150 * K, ly - 96 * K, lx + 150 * K, ly + 26 * K), radius=14 * K,
+                            fill=(58, 66, 92), outline=INK, width=lw // 2)
+        d.rounded_rectangle((lx - 134 * K, ly - 82 * K, lx + 134 * K, ly + 12 * K), radius=8 * K,
+                            fill=(150, 210, 255) if i % 2 else (125, 190, 250))
+        for k in range(4):
+            yy = ly - 66 * K + k * 20 * K
+            w = (70 + ((i + k) * 37) % 120) * K
+            d.rounded_rectangle((lx - 116 * K, yy, lx - 116 * K + w, yy + 8 * K), radius=4 * K,
+                                fill=(255, 255, 255, 200))
+        d.rounded_rectangle((lx - 180 * K, ly + 22 * K, lx + 180 * K, ly + 44 * K), radius=10 * K,
+                            fill=(80, 90, 120), outline=INK, width=lw // 2)
+    elif state == "happy" or state == "wave":
+        for k in range(5 if state == "happy" else 3):
+            a = 2 * math.pi * (k / 5 + t * 0.5)
+            sx, sy = cx + math.cos(a) * (rx + 70 * K), cy - 40 * K + math.sin(a) * (ry + 40 * K)
+            _star(d, sx, sy, (16 + 6 * ((i + k) % 3)) * K, (255, 214, 90))
+    elif state == "sad":
+        ty = ey + 30 * K + (t * 120 * K)
+        d.ellipse((ex1 - 10 * K, ty, ex1 + 10 * K, ty + 26 * K), fill=(120, 180, 255, 220))
+    elif state == "ask":
+        qx, qy = cx + rx - 10 * K, cy - ry - 70 * K + math.sin(2 * math.pi * t) * 10 * K
+        d.ellipse((qx - 62 * K, qy - 62 * K, qx + 62 * K, qy + 62 * K), fill=WHITE, outline=dark, width=lw // 2)
+        d.arc((qx - 26 * K, qy - 40 * K, qx + 26 * K, qy + 8 * K), 180, 450, fill=(91, 87, 217), width=lw + 2 * K)
+        d.line((qx, qy + 8 * K, qx, qy + 22 * K), fill=(91, 87, 217), width=lw + 2 * K)
+        d.ellipse((qx - 8 * K, qy + 32 * K, qx + 8 * K, qy + 48 * K), fill=(91, 87, 217))
+    elif state == "sleep":
+        for k in range(3):
+            ph = (t + k / 3) % 1.0
+            zx = cx + 110 * K + k * 34 * K + ph * 40 * K
+            zy = cy - ry - 10 * K - ph * 150 * K
+            zs = (18 + 10 * k) * K
+            alpha = int(255 * (1 - ph))
+            d.line([(zx - zs, zy - zs), (zx + zs, zy - zs), (zx - zs, zy + zs), (zx + zs, zy + zs)],
+                   fill=(91, 87, 217, alpha), width=lw)
+
+    return im.resize((SIZE, SIZE), Image.LANCZOS)
+
+
+def _star(d, x, y, r, color):
+    pts = []
+    for k in range(10):
+        a = -math.pi / 2 + k * math.pi / 5
+        rr = r if k % 2 == 0 else r * 0.45
+        pts.append((x + math.cos(a) * rr, y + math.sin(a) * rr))
+    d.polygon(pts, fill=color)
+
+
+def frames(state: str, body_hex: str | None = None) -> list[Image.Image]:
+    n = STATES.get(state, STATES["idle"])[0]
+    body = _hex(body_hex) if body_hex else None
+    return [frame(state, i, body) for i in range(n)]
+
+
+def avatar(size: int = 256, body_hex: str | None = None) -> Image.Image:
+    """Mặt nhân vật trong khung tròn (dùng cho chat / thông báo)."""
+    f = frame("idle", 0, _hex(body_hex) if body_hex else None)
+    crop = f.crop((80, 150, 380, 450)).resize((size, size), Image.LANCZOS)
+    bg = Image.new("RGBA", (size, size), (236, 235, 252, 255))
+    bg.alpha_composite(crop)
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(bg, (0, 0), mask.resize((size, size), Image.LANCZOS))
+    return out
+
+
+def app_icon(size: int = 256, accent=(91, 87, 217)) -> Image.Image:
+    """Icon app: ô vuông bo góc màu nhấn, chú cá ở giữa."""
+    big = size * 4
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    top, bot = _mix(accent, (255, 255, 255), 0.25), _mix(accent, (0, 0, 0), 0.2)
+    for y in range(big):  # nền chuyển màu dọc
+        d.line((0, y, big, y), fill=_mix(top, bot, y / big))
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=big // 4.6, fill=255)
+    bg = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    bg.paste(im, (0, 0), mask)
+    fish = frame("idle", 0).resize((int(big * 0.98), int(big * 0.98)), Image.LANCZOS)
+    bg.alpha_composite(fish, (int(big * 0.0), int(big * -0.04)))
+    return bg.resize((size, size), Image.LANCZOS)
