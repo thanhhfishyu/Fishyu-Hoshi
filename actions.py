@@ -24,6 +24,13 @@ ALLOWED_KEYS = {
     "up", "down", "left", "right", "page_up", "page_down", "home", "end",
     "ctrl+a", "shift+tab", "ctrl+home", "ctrl+end",
 }
+# "Việc chung" cần thêm phím soạn thảo / sao chép. Vẫn không có phím đóng cửa sổ, chuyển app, Win.
+GENERAL_KEYS = ALLOWED_KEYS | {
+    "f2", "f5",
+    "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+f", "ctrl+s",
+    "ctrl+b", "ctrl+i", "ctrl+u", "ctrl+enter", "shift+enter",
+    "shift+up", "shift+down", "shift+left", "shift+right",
+}
 KEY_ALIASES = {"return": "enter", "escape": "esc", "pageup": "page_up",
                "pagedown": "page_down", "arrowup": "up", "arrowdown": "down",
                "arrowleft": "left", "arrowright": "right", "del": "delete"}
@@ -49,7 +56,8 @@ def norm_to_screen(region, nx: float, ny: float, margin: int = 2) -> tuple[int, 
 
 class Executor:
     def __init__(self, region, stop_event: threading.Event, wpm_min: int, wpm_max: int, log,
-                 fast: bool = False):
+                 fast: bool = False, allowed_keys: set[str] | None = None,
+                 input_busy: threading.Event | None = None):
         from pynput.keyboard import Controller as KB, Key
         from pynput.mouse import Button, Controller as MS
 
@@ -61,6 +69,10 @@ class Executor:
         self.Key, self.Button = Key, Button
         self.rng = random.Random()
         self.fast = fast
+        self.allowed_keys = allowed_keys or ALLOWED_KEYS
+        # bật trong lúc đang điều khiển chuột/phím — app hoãn hiện thông báo để không cướp focus
+        self.input_busy = input_busy or threading.Event()
+        self.focus_point: tuple[int, int] | None = None   # nơi click gần nhất (cửa sổ nhận phím)
 
     # ------------------------------------------------------------ helpers
     def _check(self):
@@ -76,6 +88,11 @@ class Executor:
     def center(self) -> tuple[int, int]:
         left, top, w, h = self.region
         return left + w // 2, top + h // 2
+
+    def focus_target(self) -> tuple[int, int]:
+        """Điểm dùng để xác định cửa sổ phải đang nhận bàn phím: chỗ vừa click (nếu có), không
+        thì giữa vùng. Quan trọng khi vùng rộng chứa nhiều cửa sổ (vd. toàn màn hình)."""
+        return self.focus_point or self.center()
 
     def _move_raw(self, x: int, y: int):
         if winutil.IS_WIN:
@@ -142,6 +159,7 @@ class Executor:
         self._sleep(self.rng.uniform(0.03, 0.08) if self.fast else self.rng.uniform(0.06, 0.18))
         btn = self.Button.right if right else self.Button.left
         self.ms.click(btn, 2 if double else 1)
+        self.focus_point = (x, y)
 
     def scroll(self, nx, ny, direction: str, amount: int):
         x, y = norm_to_screen(self.region, nx, ny)
@@ -154,17 +172,17 @@ class Executor:
             time.sleep(self.rng.uniform(0.04, 0.09))
 
     def _ensure_focus(self):
-        cx, cy = self.center()
+        cx, cy = self.focus_target()
         if not winutil.foreground_is_window_at(cx, cy):
             raise OutOfRegion("Cửa sổ đang nhận bàn phím không phải cửa sổ trong vùng — bỏ qua để an toàn")
 
     def key(self, name: str):
         k = normalize_key(name)
-        if k not in ALLOWED_KEYS:
+        if k not in self.allowed_keys:
             raise OutOfRegion(f"phím '{name}' không được phép")
         self._ensure_focus()
         parts = k.split("+")
-        mods = [getattr(self.Key, "ctrl" if p == "ctrl" else p) for p in parts[:-1]]
+        mods = [getattr(self.Key, p) for p in parts[:-1]]
         last = parts[-1]
         main = getattr(self.Key, last) if hasattr(self.Key, last) else last
         for m in mods:
@@ -182,10 +200,10 @@ class Executor:
         self._ensure_focus()
         text = text.replace("\r\n", "\n")
         delays = char_delays(text, *self.wpm, rng=self.rng)
-        cx, cy = self.center()
+        cx, cy = self.focus_target()
         for i, (ch, d) in enumerate(zip(text, delays)):
             self._sleep(d)
-            if i % 40 == 0 and not winutil.foreground_is_window_at(cx, cy):
+            if i % 8 == 0 and not winutil.foreground_is_window_at(cx, cy):
                 raise OutOfRegion("Cửa sổ mất focus giữa chừng — dừng gõ")
             if ch == "\n":
                 self.kb.press(self.Key.enter)
@@ -199,6 +217,13 @@ class Executor:
     def run(self, action: dict) -> str:
         """Thực hiện 1 action do model trả về. Trả về mô tả ngắn để ghi log."""
         self._check()
+        self.input_busy.set()
+        try:
+            return self._run(action)
+        finally:
+            self.input_busy.clear()
+
+    def _run(self, action: dict) -> str:
         t = str(action.get("type", "")).lower()
         if t in ("click", "double_click", "right_click"):
             self.click(float(action["x"]), float(action["y"]),

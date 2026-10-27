@@ -1,0 +1,25 @@
+# Chạy kiểm tra trên Windows cho mỗi lần đẩy code / mở Pull Request.
+name: Tests
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Cài thư viện
+        run: pip install -r requirements.txt
+      - name: Kiểm tra
+        run: python -m unittest discover -s tests -v
+      - name: Kiểm tra cú pháp toàn bộ mã
+        run: python -m compileall -q .
