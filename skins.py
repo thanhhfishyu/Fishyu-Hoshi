@@ -33,10 +33,14 @@ BUILTIN_ID = "fishyu"
 STATE_NAMES = ["idle", "talk", "think", "work", "happy", "sad", "ask", "sleep", "wave"]
 # trạng thái của nhân vật nổi trên màn hình (chế độ Chill) — đều tuỳ chọn
 PET_STATES = ["walk", "climb", "fall", "drag", "type", "sit"]
-ALL_STATES = STATE_NAMES + PET_STATES
+# trạng thái tương tác (xoa đầu, chọc, cho ăn, chơi…) — đều tuỳ chọn
+INTERACT_STATES = ["pat", "poke", "eat", "dance", "cheer", "stretch", "yawn"]
+ALL_STATES = STATE_NAMES + PET_STATES + INTERACT_STATES
 # thiếu trạng thái thì thử lần lượt các trạng thái thay thế, cuối cùng là idle
 FALLBACK = {"walk": ["idle"], "climb": ["walk"], "fall": ["drag"], "drag": ["fall"], "type": ["work"],
-            "sit": [], "work": [], "sleep": [], "wave": ["happy"]}
+            "sit": [], "work": [], "sleep": [], "wave": ["happy"],
+            "pat": ["happy"], "poke": ["sad"], "eat": ["happy"], "dance": ["happy"], "cheer": ["happy"],
+            "stretch": ["idle"], "yawn": ["sleep"]}
 STATE_HELP = {
     "idle": "đứng chờ (bắt buộc)",
     "talk": "đang nói / trả lời tin nhắn",
@@ -53,8 +57,23 @@ STATE_HELP = {
     "drag": "bị bạn nhấc lên bằng chuột (lơ lửng, đung đưa)",
     "type": "nhìn xuống bàn phím khi bạn gõ",
     "sit": "ngồi nghỉ",
+    "pat": "được xoa đầu (tuỳ chọn)",
+    "poke": "bị chọc / giật mình (tuỳ chọn)",
+    "eat": "đang ăn khi bạn cho ăn (tuỳ chọn)",
+    "dance": "nhảy múa khi chơi cùng / vui (tuỳ chọn)",
+    "cheer": "cổ vũ khi bạn xong một lượt tập trung (tuỳ chọn)",
+    "stretch": "vươn vai — giờ nghỉ giải lao (tuỳ chọn)",
+    "yawn": "ngáp — mệt / khuya (tuỳ chọn)",
 }
 PERSONA_KEYS = ["name", "pronouns", "personality", "likes", "strengths", "bio", "greeting"]
+# câu nói riêng theo tình huống (tuỳ chọn): {u} = tên bạn
+LINE_KEYS = {
+    "pat": "được xoa đầu", "poke": "bị chọc", "annoyed": "bị chọc liên tục", "feed": "được cho ăn",
+    "full": "no rồi mà vẫn bị cho ăn", "hungry": "đói bụng", "play": "được chơi cùng", "idle": "tự nói vu vơ lúc rảnh",
+    "greet": "chào khi bạn mở máy", "welcome": "chào khi bạn quay lại", "break": "nhắc nghỉ giải lao",
+    "water": "nhắc uống nước", "sleep": "nhắc đi ngủ khi khuya", "focus_start": "bắt đầu lượt tập trung",
+    "focus_done": "xong lượt tập trung", "break_done": "hết giờ nghỉ", "task_done": "làm xong việc bạn giao",
+}
 COLOR_KEYS = {"bg", "surface", "surface2", "hover", "border", "text", "muted", "faint", "accent",
               "accent_hover", "accent_soft", "on_accent", "success", "success_soft", "warning",
               "warning_soft", "danger", "danger_soft", "info", "info_soft", "sidebar", "bubble_me",
@@ -121,6 +140,7 @@ class Skin:
     avatar: str = ""
     icon: str = ""
     preview: str = ""
+    lines: dict[str, list[str]] = field(default_factory=dict)   # câu nói riêng của nhân vật theo tình huống
     _cache: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -317,6 +337,15 @@ def parse_manifest(root: str) -> Skin:
 
     pers = data.get("persona") if isinstance(data.get("persona"), dict) else {}
     skin.persona = {k: str(pers[k]).strip()[:600] for k in PERSONA_KEYS if str(pers.get(k) or "").strip()}
+
+    lines = data.get("lines") if isinstance(data.get("lines"), dict) else {}
+    for key, vals in lines.items():
+        if key in LINE_KEYS:
+            vals = [vals] if isinstance(vals, str) else vals
+            if isinstance(vals, list):
+                clean = [str(v).strip()[:200] for v in vals[:30] if str(v or "").strip()]
+                if clean:
+                    skin.lines[key] = clean
     return skin
 
 

@@ -147,6 +147,9 @@ Be a good friend: notice how {user} feels, celebrate wins, encourage when they a
 Current tasks in the queue:
 {tasks}
 
+RIGHT NOW:
+{status}
+
 Current time: {now}
 
 Reply with ONLY one JSON object, no prose:
@@ -185,9 +188,10 @@ def tools_prompt(assistant: str, user: str) -> str:
     return TOOLS_PROMPT.format(assistant=assistant or "Fishyu", user=user or "the user")
 
 
-def chat_prompt(cfg, tasks: str, now: str, memory: str = "") -> str:
+def chat_prompt(cfg, tasks: str, now: str, memory: str = "", status: str = "") -> str:
     user = cfg.user_name or "bạn"
     about = (getattr(cfg, "user_about", "") or "").strip()
     mem = "\n".join(x for x in [f"- (they wrote about themselves) {about}" if about else "", memory] if x)
     return CHAT_PROMPT.format(assistant=cfg.assistant_name or "Fishyu", user=user, user_upper=user.upper(),
-                              profile=profile_text(cfg), memory=mem or "(nothing yet)", tasks=tasks, now=now)
+                              profile=profile_text(cfg), memory=mem or "(nothing yet)", tasks=tasks, now=now,
+                              status=status or "(nothing special)")

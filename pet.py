@@ -3,12 +3,16 @@
 Một cửa sổ nhỏ không viền, nền trong suốt, luôn nổi trên cùng. Mỗi khung hình hỏi `PetBrain` nên làm gì
 (đi theo chuột, leo cạnh cửa sổ, rơi, nhìn bàn phím…) rồi vẽ khung hoạt ảnh tương ứng của gói nhân vật.
 
-- Kéo nhân vật bằng chuột để nhấc lên, thả ra là rơi xuống. Nhấp đúp để mở trò chuyện. Chuột phải: menu.
+- Kéo nhân vật bằng chuột để nhấc lên, thả ra là rơi xuống. Nhấp đúp để mở trò chuyện. Chuột phải: menu
+  (cho ăn, chơi cùng, tập trung…).
+- Rê chuột qua lại trên đầu = xoa đầu. Bấm vào người = chọc (chọc liên tục là dỗi đó!).
+- Rảnh rỗi thì tự vươn vai, ngáp, nhảy nhót theo tâm trạng; lúc bạn tập trung thì ngồi làm cùng.
 - Chỉ biết LÚC bạn gõ phím (để nhìn xuống bàn phím) — không ghi lại phím nào.
 - Tự ẩn khi bạn xem phim / chơi game toàn màn hình, và khi Fishyu đang làm việc (chế độ Làm việc).
 """
 from __future__ import annotations
 
+import random
 import time
 import tkinter as tk
 
@@ -46,6 +50,13 @@ class DesktopPet:
         self._hidden_fullscreen = False
         self._override: tuple[str, float] | None = None   # (trạng thái, đến lúc) — vd vui khi được bấm
         self._transparent = False
+        self.focus_mode = False         # bạn đang tập trung → nhân vật ngồi "làm cùng"
+        self._pat_track: list[tuple[float, int]] = []
+        self._last_pat = 0.0
+        self._last_pat_say = 0.0
+        self._clicks: list[float] = []
+        self._click_after = None
+        self._next_idle_act = time.time() + 30
 
     # ------------------------------------------------------------ bật / tắt
     @property
@@ -132,8 +143,9 @@ class DesktopPet:
             w.bind("<ButtonPress-1>", self._on_press)
             w.bind("<B1-Motion>", self._on_motion)
             w.bind("<ButtonRelease-1>", self._on_release)
-            w.bind("<Double-Button-1>", lambda e: self._open_chat())
+            w.bind("<Double-Button-1>", self._on_double)
             w.bind("<Button-3>", self._menu)
+            w.bind("<Motion>", self._on_hover)
 
     def _areas(self):
         fallback = (0, 0, self.app.root.winfo_screenwidth(), self.app.root.winfo_screenheight())
@@ -201,6 +213,7 @@ class DesktopPet:
                 cur = winutil.cursor_pos(self.app.root)
                 key, self._key_hit = self._key_hit, False
                 self.brain.update(dt, cur, key_pressed=key, now=now)
+                self._maybe_idle_act(now)
                 self._render(now)
         finally:
             self._after = self.win.after(int(1000 / FPS), self._tick)
@@ -212,6 +225,8 @@ class DesktopPet:
             state = self._override[0]
         elif self._override and now >= self._override[1]:
             self._override = None
+        if self._override is None and self.focus_mode and b.phys == "stand" and state in ("idle", "sit", "sleep"):
+            state = "work"   # bạn đang tập trung: nhân vật cũng "làm bài" cùng
         if self._anim[0] != state:
             self._anim = (state, now)
         skin = self.app.skin
@@ -283,12 +298,79 @@ class DesktopPet:
             self._dragging = True
             self.brain.grab((self._press[0], self._press[1]))
 
-    def _on_release(self, _e):
+    def _on_release(self, e):
         if self._dragging and self.brain:
             self.brain.release()
         elif self._press and self.brain:
-            self.react("happy", 2.0)   # được bấm vào → vui
+            y = e.y
+            # đợi chút xem có phải nhấp đúp (mở trò chuyện) không rồi mới tính là chọc / xoa
+            self._click_after = self.win.after(260, lambda: self._single_click(y))
         self._press, self._dragging = None, False
+
+    def _on_double(self, _e):
+        if self._click_after:
+            try:
+                self.win.after_cancel(self._click_after)
+            except tk.TclError:
+                pass
+            self._click_after = None
+        self._open_chat()
+
+    def _single_click(self, y: int):
+        self._click_after = None
+        now = time.time()
+        self._clicks = [t for t in self._clicks if now - t < 3] + [now]
+        if len(self._clicks) >= 5:          # chọc liên tục → dỗi
+            self._clicks = []
+            self._event("annoyed")
+        elif y < self.size * 0.45:          # bấm vào đầu = xoa nhẹ
+            self._event("pat", say=now - self._last_pat_say > 8)
+            self._last_pat_say = now
+        else:
+            self._event("poke")
+
+    def _on_hover(self, e):
+        """Rê chuột qua lại trên đầu nhân vật (không bấm) = xoa đầu."""
+        if self._press or not self.brain or not self.visible:
+            return
+        now = time.time()
+        if e.y > self.size * 0.55 or not (self.size * 0.12 < e.x < self.size * 0.88):
+            self._pat_track = []
+            return
+        tr = self._pat_track
+        tr.append((now, e.x))
+        tr[:] = [(t, x) for t, x in tr if now - t < 1.2]
+        rev, last_dir, anchor = 0, 0, tr[0][1]
+        for _t, x in tr[1:]:
+            d = x - anchor
+            if abs(d) >= 8:
+                sgn = 1 if d > 0 else -1
+                if last_dir and sgn != last_dir:
+                    rev += 1
+                last_dir, anchor = sgn, x
+        if rev >= 3 and now - self._last_pat > 1.5:
+            self._last_pat, self._pat_track = now, []
+            self._event("pat", say=now - self._last_pat_say > 8)
+            self._last_pat_say = now
+
+    def _event(self, kind: str, **kw):
+        handler = getattr(self.app, "_pet_event", None)
+        if handler:
+            handler(kind, **kw)
+        else:
+            self.react("happy", 2.0)
+
+    def _maybe_idle_act(self, now: float):
+        """Thỉnh thoảng tự làm gì đó khi rảnh: vươn vai, ngáp, nhảy, nói vu vơ (tuỳ tâm trạng)."""
+        b = self.brain
+        if now < self._next_idle_act:
+            return
+        self._next_idle_act = now + random.uniform(25, 70)
+        if self._override or self.focus_mode or b.phys != "stand" or b.anim not in ("idle", "sit"):
+            return
+        handler = getattr(self.app, "_pet_idle_act", None)
+        if handler:
+            handler()
 
     def _open_chat(self):
         self.app._bring_to_front()
@@ -297,7 +379,25 @@ class DesktopPet:
     def _menu(self, e):
         app = self.app
         m = tk.Menu(app.root, tearoff=0)
+        st = getattr(app, "stats", None)
+        if st is not None:
+            m.add_command(label=f"{app.cfg.assistant_name or 'Fishyu'}: {st.mood_word()} · {st.relation()}",
+                          state="disabled")
+            m.add_separator()
         m.add_command(label="Trò chuyện", command=self._open_chat)
+        if st is not None:
+            from stats import FOODS
+            feed = tk.Menu(m, tearoff=0)
+            for fid, (name, *_rest) in FOODS.items():
+                feed.add_command(label=name, command=lambda f=fid: app._feed(f))
+            m.add_cascade(label="Cho ăn", menu=feed)
+            m.add_command(label="Xoa đầu", command=app._pat)
+            m.add_command(label="Chơi cùng", command=app._play)
+            if app.focus.active:
+                m.add_command(label="Dừng tập trung", command=app._focus_stop)
+            else:
+                m.add_command(label=f"Tập trung {app.cfg.focus_minutes} phút cùng nhau", command=app._focus_start)
+            m.add_separator()
         m.add_command(label="Chuyển sang chế độ Làm việc (ẩn nhân vật)", command=lambda: app._set_mode("work"))
         m.add_command(label="Gọi về góc màn hình", command=self.come_home)
         size = tk.Menu(m, tearoff=0)
