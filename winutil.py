@@ -359,3 +359,33 @@ def foreground_fullscreen() -> bool:
     m = mi.rcMonitor
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+def idle_seconds() -> float:
+    """Số giây kể từ lần cuối bạn chạm chuột / bàn phím (0 nếu không đọc được)."""
+    if not IS_WIN:
+        return 0.0
+    try:
+        info = _LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0.0
+        tick = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return max(0.0, ((tick - info.dwTime) & 0xFFFFFFFF) / 1000.0)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def foreground_pid() -> int:
+    if not IS_WIN:
+        return 0
+    try:
+        pid = ctypes.c_ulong(0)
+        ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(foreground_hwnd()), ctypes.byref(pid))
+        return int(pid.value)
+    except Exception:  # noqa: BLE001
+        return 0

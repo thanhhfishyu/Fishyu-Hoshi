@@ -1,5 +1,60 @@
 # Nhật ký thay đổi
 
+## 2.3.0
+
+Từ một app "chat với AI" thành người bạn đồng hành: làm việc chính xác hơn, để ý bạn đang làm gì, hỏi thăm,
+nhắc nghỉ, có cảm xúc và tương tác như thú ảo.
+
+### Mới
+- **Chế độ Làm với file** (giống Codex / Claude Code, cho việc văn phòng): chọn một thư mục, trợ lý đọc thẳng file
+  chữ, CSV, **Excel** (cả công thức) và **Word**, tìm chữ trong các file, sửa file và chạy đoạn **Python** (có sẵn
+  openpyxl, python-docx, Pillow — bản exe không cần cài Python). Chính xác hơn nhìn màn hình rất nhiều.
+  - **Hỏi trước mỗi thay đổi**: hộp thoại xin phép hiện diff (dòng thêm / bỏ) hoặc toàn bộ đoạn code, cảnh báo khi
+    code xoá / đổi tên file, chạy chương trình khác, kết nối mạng hay đụng ra ngoài thư mục. Từ chối kèm góp ý thì
+    trợ lý sửa cách làm.
+  - **Tự sao lưu** cả thư mục trước thay đổi đầu tiên; nút **Khôi phục file như trước khi làm** ở mục Công việc
+    (trạng thái hiện tại cũng được sao lưu thêm, đổi ý vẫn lấy lại được).
+  - Không bao giờ đọc / ghi ngoài thư mục đã chọn; code chạy có giới hạn thời gian, bấm Dừng là dừng ngay.
+- **Việc chung đọc cấu trúc giao diện** (UI Automation, như Microsoft UFO): trợ lý biết danh sách nút, ô nhập, mục
+  chọn trong vùng làm việc và bấm / điền / chọn theo số thứ tự thay vì đoán toạ độ — điền form đúng từng chữ, không
+  phụ thuộc bộ gõ. App không hỗ trợ thì tự quay về cách nhìn ảnh như cũ. Không bao giờ điền ô mật khẩu.
+- **Trang Đồng hành**:
+  - **Chỉ số nhân vật** kiểu thú ảo: tâm trạng, năng lượng, no bụng, thân thiết (Mới quen → Tri kỷ), số ngày bên
+    nhau. Cho ăn (8 món, món khoái khẩu theo sở thích nhân vật), xoa đầu, chơi cùng. Chỉ số ảnh hưởng cách nhân vật
+    nói chuyện và cử chỉ.
+  - **Tập trung (Pomodoro)** 25/5/15 phút (đổi được): nhân vật ngồi "làm cùng" trong lúc bạn tập trung, cổ vũ khi
+    xong lượt, gọi khi hết giờ nghỉ.
+  - **Hôm nay bạn dùng máy**: thời gian theo từng chương trình và cửa sổ dùng nhiều nhất. Chỉ ghi **tên cửa sổ +
+    thời gian**, lưu trên máy 14 ngày, không chụp màn hình, không ghi phím; cửa sổ ẩn danh và cửa sổ có chữ
+    "mật khẩu / ngân hàng / đăng nhập" không bị ghi tên. Tắt / xoá được.
+  - **Nhắc nhở**: chào buổi sáng, chào khi bạn quay lại, nhắc nghỉ sau N phút liên tục (có nút *Nghỉ 5 phút* /
+    *Để sau*), nhắc uống nước, nhắc đi ngủ khi đã khuya.
+  - **AI hỏi thăm** (tắt / thỉnh thoảng / vừa / hay hỏi): thỉnh thoảng nhìn bạn đang làm gì để hỏi han, gợi ý
+    nghỉ, hoặc đề xuất làm giúp (kèm nút *Giao việc này*). Không làm phiền khi trợ lý đang làm việc, khi bạn xem phim /
+    chơi game toàn màn hình, đang họp / gọi video, hoặc đang tập trung.
+  - Trò chuyện cũng biết trạng thái nhân vật và việc bạn đang làm (tắt được việc gửi tên cửa sổ cho AI).
+- **Nhân vật nổi tương tác nhiều hơn**: rê chuột qua lại trên đầu = xoa đầu, bấm vào người = chọc (chọc liên tục là
+  dỗi), menu chuột phải có Cho ăn / Xoa đầu / Chơi cùng / Tập trung; rảnh rỗi thì tự vươn vai, ngáp, nhảy nhót theo
+  tâm trạng.
+- **7 hoạt ảnh mới** cho chú cá Fishyu: `pat`, `poke`, `eat`, `dance`, `cheer`, `stretch`, `yawn`. Gói nhân vật
+  thêm được các trạng thái này (thiếu thì dùng trạng thái gần giống) và **câu nói riêng** (`lines`) cho từng tình
+  huống — xem [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md).
+- **Giọng nói**: đọc to câu trả lời bằng giọng tiếng Việt tự nhiên (Hoài My / Nam Minh; mất mạng thì dùng giọng
+  của Windows), nhân vật nhép miệng theo; nút **● Nói** cạnh nút Gửi để nói thay vì gõ (Gemini, hoặc Whisper với API
+  kiểu OpenAI). Tắt mặc định — bật trong Cài đặt → Giọng nói.
+
+### Thay đổi
+- Trò chuyện có thể đề xuất việc ở chế độ Làm với file (bạn chọn thư mục khi giao).
+- Kiểm tra trên Windows mỗi lần đẩy code giờ chạy thử cả `Fishyu.exe` đã đóng gói: chạy code Python, đọc giao diện
+  bằng UI Automation, thư viện giọng nói.
+
+### Giữ nguyên
+- Tự học, Việc chung (nhìn màn hình), hàng đợi, thông báo nổi, gói nhân vật, chế độ Chill / Làm việc hoạt động như cũ.
+
+## 2.2.1
+- Gói nhân vật: mỗi trạng thái khai báo được hướng riêng (`"facing": "front"` cho tư thế nhìn thẳng — nhân vật nổi
+  không lật những tư thế này khi đi sang phía kia, giữ đúng tay cầm đồ và màu mắt hai bên).
+
 ## 2.2.0
 
 ### Mới

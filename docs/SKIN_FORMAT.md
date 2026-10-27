@@ -18,6 +18,7 @@ preview.png          ảnh xem trước (tuỳ chọn)
 idle/00.png 01.png … trạng thái "đứng chờ" — BẮT BUỘC
 talk/  think/  work/  happy/  sad/  ask/  sleep/  wave/
 walk/  climb/  fall/  drag/  type/  sit/      ← nhân vật nổi trên màn hình (chế độ Chill), tuỳ chọn
+pat/  poke/  eat/  dance/  cheer/  stretch/  yawn/   ← tương tác (xoa đầu, chọc, cho ăn…), tuỳ chọn
 khung_can_chinh.png  tong_quan_trang_thai.png  ← chỉ có trong gói mẫu, để tham khảo khi vẽ
 ```
 
@@ -51,13 +52,30 @@ File `.fishyu` chỉ là file **.zip đổi đuôi**. Nén cả thư mục hay n
 | `sit` | ngồi nghỉ khi chuột đứng yên một lúc | `idle` |
 
 Nhân vật nổi dùng thêm `sleep` (rảnh lâu), `wave` (vừa hiện ra), `happy` / `sad` (khi Fishyu làm xong / bị kẹt việc),
-`talk` (khi nói bong bóng).
+`talk` (khi nói bong bóng hoặc đọc to), `work` (ngồi "làm cùng" lúc bạn đang tập trung).
+
+### Trạng thái tương tác (bản 2.3) — đều tuỳ chọn
+
+| Tên | Khi nào hiện | Thiếu thì dùng |
+|---|---|---|
+| `pat` | được xoa đầu (rê chuột qua lại trên đầu, hoặc bấm vào đầu) | `happy` |
+| `poke` | bị chọc (bấm vào người) — nên vẽ chạy một lần (`"loop": false`) | `sad` |
+| `eat` | đang ăn khi bạn cho ăn | `happy` |
+| `dance` | nhảy múa khi chơi cùng, lúc đang rất vui | `happy` |
+| `cheer` | cổ vũ khi bạn xong một lượt tập trung | `happy` |
+| `stretch` | vươn vai — lúc rảnh, giờ nghỉ giải lao | `idle` |
+| `yawn` | ngáp — khi mệt (năng lượng thấp) hoặc đã khuya | `sleep` |
 
 ### Hướng mặt
 Chỉ cần vẽ nhân vật quay về **một** phía; khi đi về phía ngược lại app tự lật ảnh. Khai báo phía đã vẽ trong
 `character.facing` (`"left"` hoặc `"right"`, mặc định `"right"`). Chú cá mẫu quay sang trái.
 Với `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới (app lật ảnh để mặt nhân vật
 luôn hướng vào cạnh cửa sổ đang leo).
+
+Từng trạng thái có thể khai báo hướng riêng bằng `"facing"` trong mục của nó: `"left"`, `"right"`, hoặc `"front"`
+cho tư thế **nhìn thẳng** — tư thế `front` không bao giờ bị lật (giữ đúng tay cầm đồ, màu mắt hai bên…). Ví dụ nhân vật
+đứng nhìn thẳng nhưng đi bộ quay sang trái: `"character": {"facing": "left", "states": {"idle": {"frames": "idle",
+"facing": "front"}, "walk": {"frames": "walk"}}}`.
 
 ## Quy tắc vẽ (để thay nhân vật không bị lệch)
 
@@ -110,6 +128,12 @@ Chọn tất cả → Export **PNG 1x**: Figma tự tạo thư mục theo phần
     "strengths": "Giỏi Excel, viết email khéo, nhớ lịch rất tốt",
     "bio": "Đến từ Đà Lạt, thích mưa",
     "greeting": "Anh về rồi! Hôm nay em giúp gì được nè?"
+  },
+  "lines": {
+    "pat": ["Hihi, nhột quá {u} ơi!", "Xoa nữa đi mà~"],
+    "poke": ["Ui! Anh chọc em làm gì đó?"],
+    "hungry": ["Em đói rồi… cho em miếng bánh flan nha?"],
+    "break": ["{u} ngồi {m} phút rồi đó, nghỉ chút đi anh!"]
   }
 }
 ```
@@ -125,9 +149,25 @@ Chọn tất cả → Export **PNG 1x**: Figma tự tạo thư mục theo phần
 | `character.facing` | nhân vật trong ảnh quay mặt sang `"left"` hay `"right"` |
 | `fps` | khung mỗi giây (1–60), mặc định 8 |
 | `loop` / `next` | `loop: false` chạy một lần rồi chuyển sang trạng thái `next` (mặc định `idle`) |
+| `facing` (trong từng trạng thái) | hướng của riêng trạng thái đó; `"front"` = nhìn thẳng, không lật |
 | `theme.colors` | màu dùng cho cả sáng và tối; `theme.light` / `theme.dark` ghi đè riêng từng chế độ |
 | `theme.default` | chế độ màu bật khi chọn gói (`light` / `dark`) |
 | `persona` | tính cách đi kèm — khi chọn gói, app hỏi bạn có muốn dùng không |
+| `lines` | câu nói riêng của nhân vật theo tình huống (bảng dưới); mỗi tình huống một danh sách, app chọn ngẫu nhiên |
+
+### Câu nói riêng (`lines`)
+
+Nhân vật mặc định có sẵn câu nói tiếng Việt cho mọi tình huống; gói có `lines` thì dùng câu của gói. Trong câu,
+`{u}` là tên bạn; câu nhắc nghỉ dùng thêm `{m}` (số phút), câu nhắc ngủ dùng `{t}` (giờ hiện tại).
+
+| Khoá | Tình huống |
+|---|---|
+| `pat` / `poke` / `annoyed` | được xoa đầu / bị chọc / bị chọc liên tục |
+| `hungry` / `play` / `idle` | đói bụng / được chơi cùng / tự nói vu vơ lúc rảnh |
+| `greet` / `welcome` | chào khi bạn bắt đầu ngày mới / khi bạn quay lại sau một lúc vắng |
+| `break` / `water` / `sleep` | nhắc nghỉ giải lao / uống nước / đi ngủ khi khuya |
+| `focus_start` / `focus_done` / `break_done` | bắt đầu lượt tập trung / xong lượt / hết giờ nghỉ |
+| `task_done` | làm xong việc bạn giao |
 
 Màu viết dạng `#rrggbb`. Khoá màu dùng được: `accent`, `accent_hover`, `accent_soft`, `on_accent`, `bg`,
 `surface`, `surface2`, `hover`, `border`, `text`, `muted`, `faint`, `sidebar`, `bubble_me`, `bubble_me_text`,

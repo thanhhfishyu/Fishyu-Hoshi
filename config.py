@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -98,6 +98,7 @@ class Config:
     check_updates: bool = True
     last_update_check: str = ""
     shortcut_offered: bool = False
+    use_uia: bool = True                # Việc chung: đọc cấu trúc giao diện (UI Automation) để bấm chính xác
 
     # ---- 2.2: nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không
@@ -106,6 +107,28 @@ class Config:
     pet_follow: bool = True             # đi theo chuột
     pet_climb: bool = True              # leo lên cạnh cửa sổ khi chuột ở cao
     pet_watch_keys: bool = True         # nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc gõ, không biết gõ gì)
+
+    # ---- 2.3: người bạn đồng hành
+    companion_enabled: bool = True      # chào hỏi, nhắc nghỉ / uống nước / đi ngủ, AI thỉnh thoảng hỏi thăm
+    checkin_level: str = "normal"       # AI hỏi thăm: "off" | "low" | "normal" | "high"
+    activity_enabled: bool = True       # ghi tên cửa sổ + thời gian bạn dùng (chỉ lưu trên máy, không chụp màn hình)
+    activity_share_titles: bool = True  # cho AI biết tên cửa sổ khi trò chuyện / hỏi thăm (tắt = chỉ tên chương trình)
+    remind_break: bool = True
+    break_every: int = 50               # phút dùng máy liên tục thì nhắc nghỉ
+    remind_water: bool = True
+    remind_sleep: bool = True           # nhắc đi ngủ khi đã quá 23:30
+    focus_minutes: int = 25             # Pomodoro
+    short_break_minutes: int = 5
+    long_break_minutes: int = 15
+    focus_auto_break: bool = True       # hết lượt tập trung thì tự đếm giờ nghỉ
+
+    # ---- 2.3: giọng nói
+    voice_enabled: bool = False         # đọc to câu trả lời của trợ lý
+    voice_name: str = "vi-VN-HoaiMyNeural"
+    voice_rate: int = 0                 # % nhanh / chậm hơn, -50..50
+    voice_nudges: bool = True           # đọc cả lời nhắc / hỏi thăm của nhân vật
+    voice_autosend: bool = False        # nói xong thì gửi luôn (không cần bấm Gửi)
+    stt_model: str = ""                 # model chuyển giọng nói thành chữ cho API kiểu OpenAI (trống = tự chọn)
 
     @classmethod
     def load(cls) -> "Config":
