@@ -19,7 +19,7 @@ def select_region(root: tk.Tk, callback) -> None:
     canvas.pack(fill="both", expand=True)
     # canh giữa màn hình chính (màn hình chính luôn bắt đầu ở toạ độ 0,0)
     canvas.create_text(-vl + root.winfo_screenwidth() // 2, -vt + 40,
-                       text="Kéo chuột để chọn vùng cửa sổ app học  •  Esc để huỷ",
+                       text="Kéo chuột để chọn vùng làm việc  •  Esc để huỷ",
                        fill="white", font=("Segoe UI", 16, "bold"))
 
     state = {"start": None, "rect": None, "done": False}

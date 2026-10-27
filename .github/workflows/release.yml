@@ -1,0 +1,54 @@
+# Khi tạo một Release trên GitHub: chạy kiểm tra, đóng gói Fishyu.exe trên Windows rồi gắn vào Release.
+name: Build Windows exe
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag của release cần gắn exe (để trống = chỉ build, tải ở mục Artifacts)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Kiểm tra
+        run: python -m unittest discover -s tests -v
+
+      - name: Đóng gói Fishyu.exe
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed --name Fishyu
+          --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32
+          app.py
+
+      - name: Tải lên Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Fishyu-windows
+          path: dist/Fishyu.exe
+
+      - name: Gắn exe vào Release
+        if: github.event_name == 'release' || inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload "$TAG" dist/Fishyu.exe --clobber --repo "$GITHUB_REPOSITORY"
