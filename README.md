@@ -20,6 +20,9 @@ sang **mọi việc bạn giao**, và thêm một người bạn để trò chuy
   Tự vẽ được: app xuất sẵn gói mẫu để vẽ đè (xem [định dạng gói](docs/SKIN_FORMAT.md)).
 - **Người bạn có tính cách** — xưng hô, sở thích, sở trường, tiểu sử; và **nhớ về bạn** qua từng lần trò chuyện
   (xem / sửa / xoá được trong Cài đặt).
+- **Chế độ Chill / Làm việc** — ở Chill, nhân vật nổi trên màn hình đi theo chuột, leo lên thanh tiêu đề cửa sổ,
+  nhìn xuống bàn phím khi bạn gõ, nói bằng bong bóng; ở Làm việc (và mỗi khi Fishyu đang làm việc) nhân vật nghỉ để
+  công việc được ưu tiên.
 - **Bảng theo dõi nổi** — khi trợ lý làm việc, bạn thấy ngay nó đang nghĩ gì từng bước, tạm dừng hoặc dừng được,
   không cần mở lại app.
 - **Mở ứng dụng khác** — cần Excel mà đang ẩn? Trợ lý tự mở / chuyển sang và đưa cửa sổ vào vùng làm việc.
@@ -130,7 +133,9 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để bản 2.x đọc lại được cấu hình của bản 1.x):
 `config.json` (cấu hình, kể cả API key dạng chữ thường), `tasks.json` (công việc), `chat.json` (trò chuyện),
 `memory.json` (những gì trợ lý nhớ về bạn), `skins\` (gói nhân vật đã cài), `log.txt` (nhật ký).
-Khi bật, tên các cửa sổ đang mở được gửi kèm cho AI lúc làm Việc chung (tắt trong Cài đặt). Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
+Khi bật, tên các cửa sổ đang mở được gửi kèm cho AI lúc làm Việc chung (tắt trong Cài đặt).
+Ở chế độ Chill, nhân vật nổi chỉ biết **lúc** bạn gõ phím để quay xuống nhìn bàn phím — không ghi lại phím nào,
+không gửi đi đâu; tắt được trong Cài đặt. Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
 
 ## Lưu ý
 
@@ -158,6 +163,7 @@ python app.py
 | `apps.py` | Liệt kê / tìm / mở / chuyển cửa sổ ứng dụng, đưa cửa sổ vào vùng |
 | `skins.py` / `mascot.py` / `sprite.py` / `look.py` | Gói nhân vật: đọc, cài an toàn, gói mẫu, nhân vật mặc định, hoạt ảnh, trang Giao diện |
 | `panel.py` | Bảng theo dõi nổi khi đang làm việc |
+| `pet.py` / `pet_brain.py` | Nhân vật nổi trên màn hình (chế độ Chill): cửa sổ trong suốt và bộ não đi / leo / rơi |
 | `updates.py` | Kiểm tra bản mới trên GitHub |
 | `notify.py` | Thông báo nổi và thuật toán tìm chỗ trống |
 | `theme.py` / `widgets.py` | Bảng màu sáng/tối, kiểu ttk, widget dựng sẵn |
