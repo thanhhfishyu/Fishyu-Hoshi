@@ -67,10 +67,10 @@ class ChatStore:
 MOODS = {"happy", "think", "sad", "talk", "wave", "ask", "work", "idle"}
 
 
-def build_request(store: ChatStore, cfg, tasks_summary: str, memory: str = "") -> tuple[str, str]:
+def build_request(store: ChatStore, cfg, tasks_summary: str, memory: str = "", status: str = "") -> tuple[str, str]:
     """(system, user_text) cho lượt trả lời tiếp theo. Tin cuối trong store là của người dùng."""
     now = dt.datetime.now().strftime("%A %d/%m/%Y %H:%M")
-    system = chat_prompt(cfg, tasks_summary, now, memory)
+    system = chat_prompt(cfg, tasks_summary, now, memory, status)
     history = store.transcript(cfg.user_name, cfg.assistant_name)
     user_text = ("Conversation so far (oldest first). Reply to the LAST message from the user.\n\n"
                  + history)

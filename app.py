@@ -30,6 +30,7 @@ import skins  # noqa: E402
 import updates  # noqa: E402
 from agent import Agent  # noqa: E402
 from approve import ApprovalDialog  # noqa: E402
+from companion_page import CompanionMixin  # noqa: E402
 from look import LookMixin  # noqa: E402
 from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
@@ -59,6 +60,7 @@ IMAGE_SIZES = ["1024", "1280", "1600"]
 # chỉ dùng ký tự trong mặt phẳng cơ bản (BMP): Tk 8.6 trên Windows hiển thị emoji ngoài BMP không ổn định
 PAGES = [
     ("chat", "✉", "Trò chuyện"),
+    ("companion", "♥", "Đồng hành"),
     ("tasks", "☰", "Công việc"),
     ("study", "✎", "Tự học"),
     ("look", "✿", "Giao diện"),
@@ -72,19 +74,21 @@ NUMERIC = {
     "wpm_min": (int, 5, 200), "wpm_max": (int, 5, 200), "min_interval": (float, 0, 120),
     "max_steps": (int, 10, 5000), "max_pages": (int, 1, 999), "max_restarts": (int, 1, 20),
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
-    "pet_size": (int, 60, 400),
+    "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
+    "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
-         "pet_watch_keys"]
+         "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
+         "remind_water", "remind_sleep", "focus_auto_break"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin):
+class App(LookMixin, CompanionMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -118,6 +122,7 @@ class App(LookMixin):
         self.panel = LivePanel(self)
         self.pet = DesktopPet(self)
         self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
+        self._init_companion()
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
@@ -188,7 +193,8 @@ class App(LookMixin):
         self._build_statusbar(content)
 
         self.pages = {}
-        builders = {"chat": self._page_chat, "tasks": self._page_tasks, "study": self._page_study,
+        builders = {"chat": self._page_chat, "companion": self._page_companion, "tasks": self._page_tasks,
+                    "study": self._page_study,
                     "look": self._page_look, "api": self._page_api, "settings": self._page_settings,
                     "log": self._page_log}
         for key, *_ in PAGES:
@@ -271,6 +277,8 @@ class App(LookMixin):
             self.root.after(50, lambda: self.chat_input.focus_set())
         if key == "tasks":
             self._refresh_tasks()
+        if key == "companion":
+            self._refresh_companion(full=True)
 
     def _header(self, parent, title: str, subtitle: str = "", right=None) -> ttk.Frame:
         h = ttk.Frame(parent)
@@ -520,6 +528,8 @@ class App(LookMixin):
             with_img = False
         self.chat_input.set_value("")
         self.chat.add("user", text, image=with_img)
+        self.last_chat_at = time.time()
+        self.stats.on_chat()
         self.chat_busy = True
         self._touch()
         self._mood("think", hold=None)
@@ -527,7 +537,8 @@ class App(LookMixin):
         self._render_chat()
         cfg = copy.deepcopy(self.cfg)
         mem = self.memory.text() if cfg.memory_enabled else ""
-        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem)
+        system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem,
+                                                  status=self._companion_status())
         region = tuple(cfg.region) if with_img and cfg.region else None
 
         def work():
@@ -1641,6 +1652,8 @@ class App(LookMixin):
         follow = None
         if self.approval is not None:
             self.approval.close()
+        if status in ("done", "blocked", "failed"):
+            self.stats.on_task(status == "done")
         if task:
             if ag.ws is not None and ag.ws.backup_dir:
                 task.backup = ag.ws.backup_dir
@@ -1724,6 +1737,7 @@ class App(LookMixin):
                 if nxt:
                     self._start_task(nxt)
             self._refresh_status()
+            self._focus_tick()
             if int(time.time()) % 15 == 0:
                 self._set_base_mood()
         finally:
@@ -1889,6 +1903,8 @@ class App(LookMixin):
             self.agent.stop()
         self._read_from_ui(silent=True)
         self.tasks.save()
+        self.stats.save()
+        self.activity.save(force=True)
         self.notifier.clear()
         self.panel.destroy()
         self.pet.destroy()
