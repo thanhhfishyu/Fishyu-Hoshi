@@ -45,14 +45,15 @@ def pick_family(root: tk.Misc) -> str:
 
 
 class Theme:
-    def __init__(self, root: tk.Tk, name: str = "light"):
+    def __init__(self, root: tk.Tk, name: str = "light", overrides: dict | None = None):
         self.root = root
         self.family = pick_family(root)
         mono = set(tkfont.families(root))
         self.mono = next((f for f in ("Cascadia Mono", "Consolas", "DejaVu Sans Mono") if f in mono),
                          "TkFixedFont")
         self.name = name if name in PALETTES else "light"
-        self.c = PALETTES[self.name]
+        self.overrides = overrides or {}
+        self.c = {**PALETTES[self.name], **self.overrides.get(self.name, {})}
         self.fonts = {
             "base": (self.family, 10),
             "small": (self.family, 9),
@@ -67,9 +68,12 @@ class Theme:
         self.style = ttk.Style(root)
         self.apply()
 
-    def set(self, name: str) -> None:
+    def set(self, name: str, overrides: dict | None = None) -> None:
+        """Đổi sáng/tối và (tuỳ chọn) màu riêng của gói giao diện: {"light": {...}, "dark": {...}}."""
         self.name = name if name in PALETTES else "light"
-        self.c = PALETTES[self.name]
+        if overrides is not None:
+            self.overrides = overrides
+        self.c = {**PALETTES[self.name], **self.overrides.get(self.name, {})}
         self.apply()
 
     def apply(self) -> None:
@@ -127,6 +131,9 @@ class Theme:
         s.configure("Danger.TButton", background=c["danger_soft"], foreground=c["danger"], font=f["bold"])
         s.map("Danger.TButton", background=[("disabled", c["surface2"]), ("active", c["danger_soft"])],
               foreground=[("disabled", c["faint"])])
+        s.configure("Chip.TButton", background=c["surface2"], foreground=c["text"], padding=(10, 3),
+                    font=f["small"])
+        s.map("Chip.TButton", background=[("active", c["hover"])])
         s.configure("Ghost.TButton", background=c["surface"], foreground=c["muted"], padding=(8, 4))
         s.map("Ghost.TButton", background=[("active", c["surface2"])],
               foreground=[("active", c["text"])])
@@ -222,10 +229,11 @@ class Theme:
         if not hasattr(self, "_imgs"):
             self._imgs = {}  # giữ ảnh của mọi bảng màu đã dùng: phần tử ttk tạo rồi không xoá được
         for kind, base in (("check", "TCheckbutton"), ("radio", "TRadiobutton")):
-            name = f"Fishyu.{kind}.indicator.{self.name}"
-            if (self.name, kind) not in self._imgs:
+            tag = f"{self.name}.{c['accent'][1:]}.{c['surface'][1:]}"  # màu riêng của gói giao diện
+            name = f"Fishyu.{kind}.indicator.{tag}"
+            if (tag, kind) not in self._imgs:
                 off, on, hov = make(kind, False), make(kind, True), make(kind, False, True)
-                self._imgs[(self.name, kind)] = (off, on, hov)
+                self._imgs[(tag, kind)] = (off, on, hov)
                 self.style.element_create(name, "image", off, ("selected", on), ("active", hov),
                                           border=0, sticky="w", padding=(0, 0, 6, 0))
             for prefix in ("", "Card."):
