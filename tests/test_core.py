@@ -172,6 +172,7 @@ class FakeExecutor:
         import random
         self.rng = random.Random(0)
         self.done = []
+        self.allow_apps = kw.get("allow_apps", False)
 
     def _sleep(self, s):
         pass

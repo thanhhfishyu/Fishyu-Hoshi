@@ -16,11 +16,22 @@ sang **mọi việc bạn giao**, và thêm một người bạn để trò chuy
 - **Thông báo nổi** — tin mới hiện ngay trên màn hình, **tự tìm chỗ trống** (không che vùng AI đang làm, không đè
   lên nhau, ưu tiên góc xa vùng làm việc nhất, sang màn hình thứ hai nếu màn hình chính kín chỗ). Câu hỏi của trợ lý
   có ô trả lời ngay trên thông báo — không cần mở lại app.
-- **Giao diện mới** — thanh điều hướng bên trái, thẻ gọn gàng, chế độ sáng / tối.
+- **Gói nhân vật** — đổi nhân vật 2D động, màu sắc và tính cách của trợ lý bằng một file `.fishyu`, như thay áo.
+  Tự vẽ được: app xuất sẵn gói mẫu để vẽ đè (xem [định dạng gói](docs/SKIN_FORMAT.md)).
+- **Người bạn có tính cách** — xưng hô, sở thích, sở trường, tiểu sử; và **nhớ về bạn** qua từng lần trò chuyện
+  (xem / sửa / xoá được trong Cài đặt).
+- **Bảng theo dõi nổi** — khi trợ lý làm việc, bạn thấy ngay nó đang nghĩ gì từng bước, tạm dừng hoặc dừng được,
+  không cần mở lại app.
+- **Mở ứng dụng khác** — cần Excel mà đang ẩn? Trợ lý tự mở / chuyển sang và đưa cửa sổ vào vùng làm việc.
+- **Giao diện mới** — thanh điều hướng bên trái, thẻ gọn gàng, chế độ sáng / tối, icon riêng, lối tắt Desktop.
 
 | Trò chuyện | Công việc (giao diện tối) |
 |---|---|
 | ![Trò chuyện](docs/tro-chuyen.png) | ![Công việc](docs/cong-viec-toi.png) |
+
+| Đổi gói nhân vật (ví dụ gói màu hồng) | Bảng theo dõi khi đang làm việc |
+|---|---|
+| ![Gói nhân vật](docs/goi-nhan-vat.png) | ![Bảng theo dõi](docs/bang-theo-doi.png) |
 
 ![Thông báo nổi tự tìm chỗ trống, né vùng làm việc (khung đỏ)](docs/thong-bao.png)
 
@@ -69,7 +80,8 @@ Nói rõ **làm gì**, **ở đâu**, **xong thì thế nào là đạt**, và �
 ## Cách hoạt động
 
 Mỗi bước: chụp vùng → gửi ảnh + yêu cầu + nhật ký các bước trước cho AI → AI trả JSON gồm tối đa 6 thao tác
-(`click`, `double_click`, `right_click`, `drag`, `type`, `key`, `scroll`, `wait`) và trạng thái → app thực hiện → lặp lại.
+(`click`, `double_click`, `right_click`, `drag`, `type`, `key`, `scroll`, `wait`, và với Việc chung thêm
+`open_app` / `switch_app`) và trạng thái → app thực hiện → lặp lại.
 
 | Chế độ | Trạng thái AI trả về |
 |---|---|
@@ -78,6 +90,9 @@ Mỗi bước: chụp vùng → gửi ảnh + yêu cầu + nhật ký các bư�
 
 Các lớp an toàn:
 - Toạ độ ngoài vùng bị chặn, không bao giờ click ra ngoài.
+- Mở / chuyển ứng dụng do app làm hộ (đưa cửa sổ có sẵn lên trước, mở thẳng chương trình quen thuộc, hoặc tìm trong
+  menu Start và chỉ gõ khi chắc chắn ô tìm kiếm của Windows đang nhận phím). Không bao giờ tự mở dòng lệnh,
+  PowerShell, Cài đặt, Task Manager, công cụ hệ thống hay lệnh tắt máy. Tắt được trong Cài đặt.
 - Chỉ cho phép phím an toàn. Việc chung có thêm phím soạn thảo (Ctrl+C/V/X/Z/Y/S/F/B/I/U, Shift+mũi tên, F2, F5…),
   nhưng không bao giờ có Alt+Tab, phím Windows, Alt+F4, Ctrl+W.
 - Trước và trong khi gõ, app kiểm tra cửa sổ đang nhận bàn phím đúng là cửa sổ vừa được click trong vùng; mất focus
@@ -114,7 +129,8 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 
 Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để bản 2.x đọc lại được cấu hình của bản 1.x):
 `config.json` (cấu hình, kể cả API key dạng chữ thường), `tasks.json` (công việc), `chat.json` (trò chuyện),
-`log.txt` (nhật ký). Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
+`memory.json` (những gì trợ lý nhớ về bạn), `skins\` (gói nhân vật đã cài), `log.txt` (nhật ký).
+Khi bật, tên các cửa sổ đang mở được gửi kèm cho AI lúc làm Việc chung (tắt trong Cài đặt). Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
 
 ## Lưu ý
 
@@ -138,7 +154,11 @@ python app.py
 | `app.py` | Giao diện: trò chuyện, công việc, tự học, kết nối AI, cài đặt, nhật ký, hộp thoại giao việc |
 | `agent.py` | Vòng lặp chụp → hỏi AI → thao tác, chế độ Tự học và Việc chung, hỏi lại người dùng |
 | `prompts.py` | Lời nhắc hệ thống cho từng chế độ |
-| `tasks.py` / `chat.py` | Hàng đợi công việc (hẹn giờ, lặp lại) và lịch sử trò chuyện |
+| `tasks.py` / `chat.py` / `memory.py` | Hàng đợi công việc (hẹn giờ, lặp lại), lịch sử trò chuyện, trí nhớ về người dùng |
+| `apps.py` | Liệt kê / tìm / mở / chuyển cửa sổ ứng dụng, đưa cửa sổ vào vùng |
+| `skins.py` / `mascot.py` / `sprite.py` / `look.py` | Gói nhân vật: đọc, cài an toàn, gói mẫu, nhân vật mặc định, hoạt ảnh, trang Giao diện |
+| `panel.py` | Bảng theo dõi nổi khi đang làm việc |
+| `updates.py` | Kiểm tra bản mới trên GitHub |
 | `notify.py` | Thông báo nổi và thuật toán tìm chỗ trống |
 | `theme.py` / `widgets.py` | Bảng màu sáng/tối, kiểu ttk, widget dựng sẵn |
 | `actions.py`, `capture.py`, `llm.py`, `region.py`, `typing_sim.py`, `winutil.py` | Chuột/phím, chụp màn hình, gọi AI, chọn vùng, nhịp gõ, hàm Windows |

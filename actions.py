@@ -57,7 +57,8 @@ def norm_to_screen(region, nx: float, ny: float, margin: int = 2) -> tuple[int, 
 class Executor:
     def __init__(self, region, stop_event: threading.Event, wpm_min: int, wpm_max: int, log,
                  fast: bool = False, allowed_keys: set[str] | None = None,
-                 input_busy: threading.Event | None = None):
+                 input_busy: threading.Event | None = None, allow_apps: bool = False,
+                 fit_windows: bool = True):
         from pynput.keyboard import Controller as KB, Key
         from pynput.mouse import Button, Controller as MS
 
@@ -73,6 +74,8 @@ class Executor:
         # bật trong lúc đang điều khiển chuột/phím — app hoãn hiện thông báo để không cướp focus
         self.input_busy = input_busy or threading.Event()
         self.focus_point: tuple[int, int] | None = None   # nơi click gần nhất (cửa sổ nhận phím)
+        self.allow_apps = allow_apps        # Việc chung: được mở / chuyển ứng dụng
+        self.fit_windows = fit_windows      # mở xong thì đưa cửa sổ vào khớp vùng làm việc
 
     # ------------------------------------------------------------ helpers
     def _check(self):
@@ -223,8 +226,77 @@ class Executor:
         finally:
             self.input_busy.clear()
 
+    # ------------------------------------------------------------ mở / chuyển ứng dụng
+    def _full_screen_region(self) -> bool:
+        left, top, w, h = self.region
+        sl, st, sw, sh = winutil.primary_screen()
+        return left <= sl + 2 and top <= st + 2 and w >= sw - 4 and h >= sh - 4
+
+    def _use_window(self, win) -> str:
+        """Đưa cửa sổ lên trước, khớp vào vùng (nếu được), và nhận nó làm nơi gõ phím."""
+        import apps
+        ok = apps.bring_to_front(win.hwnd)
+        fitted = False
+        if self.fit_windows and not self._full_screen_region():
+            apps.fit_to_region(win.hwnd, self.region)
+            apps.bring_to_front(win.hwnd)
+            fitted = True
+        info = apps.window_info(win.hwnd) or win
+        x, y, w, h = info.rect
+        cx, cy = x + w // 2, y + h // 2
+        left, top, rw, rh = self.region
+        if left <= cx < left + rw and top <= cy < top + rh:
+            self.focus_point = (cx, cy)
+        else:
+            self.focus_point = None
+        where = "đã đưa vào vùng làm việc" if fitted else (
+            "nằm trong vùng" if self.focus_point else "NẰM NGOÀI vùng làm việc — bạn sẽ không thấy nó")
+        return f"\"{info.title[:60]}\" ({where}{'' if ok else ', Windows chưa cho đưa lên trước'})"
+
+    def switch_app(self, name: str) -> str:
+        import apps
+        if not self.allow_apps:
+            raise OutOfRegion("việc này không được phép mở / chuyển ứng dụng")
+        win = apps.find_window(name)
+        if not win:
+            raise ValueError(f"không thấy cửa sổ nào khớp \"{name}\" — thử open_app")
+        return "chuyển sang " + self._use_window(win)
+
+    def open_app(self, name: str) -> str:
+        import apps
+        if not self.allow_apps:
+            raise OutOfRegion("việc này không được phép mở / chuyển ứng dụng")
+        name = str(name or "").strip()[:60]
+        if apps.is_blocked(name):
+            raise OutOfRegion(f"không được tự mở \"{name}\" (ứng dụng hệ thống) — hãy hỏi người dùng")
+        win = apps.find_window(name)
+        if win:  # đã mở sẵn (kể cả đang thu nhỏ) → dùng luôn
+            return "mở lại cửa sổ có sẵn " + self._use_window(win)
+        before = {w.hwnd for w in apps.list_windows()}
+        exe = apps.ALIASES.get(apps.normalize(name))
+        started = bool(exe) and apps.shell_open(exe)
+        if not started:
+            self.input_busy.set()
+            started = apps.open_via_start(self.kb, self.Key, name, self._sleep)
+        if not started:
+            raise ValueError(f"không mở được \"{name}\" (menu Start không nhận lệnh) — hỏi người dùng")
+        # chờ cửa sổ mới xuất hiện
+        end = time.time() + 15
+        while time.time() < end:
+            self._sleep(0.5)
+            wins = apps.list_windows()
+            fresh = [w for w in wins if w.hwnd not in before]
+            win = apps.find_window(name, fresh) or (fresh[0] if fresh else None)
+            if win:
+                self._sleep(0.8)  # để app vẽ xong cửa sổ
+                return "đã mở " + self._use_window(win)
+        raise ValueError(f"đã gọi mở \"{name}\" nhưng chưa thấy cửa sổ mới sau 15 giây")
+
     def _run(self, action: dict) -> str:
         t = str(action.get("type", "")).lower()
+        if t in ("open_app", "switch_app"):
+            name = str(action.get("name") or action.get("app") or action.get("text") or "")
+            return self.open_app(name) if t == "open_app" else self.switch_app(name)
         if t in ("click", "double_click", "right_click"):
             self.click(float(action["x"]), float(action["y"]),
                        double=(t == "double_click"), right=(t == "right_click"))
