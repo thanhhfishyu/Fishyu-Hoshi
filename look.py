@@ -49,7 +49,7 @@ class LookMixin:
         ttk.Label(info, text="Xem thử từng trạng thái:", style="CardMuted.TLabel").pack(anchor="w", pady=(12, 4))
         states = ttk.Frame(info, style="Card.TFrame")
         states.pack(anchor="w")
-        for i, st in enumerate(skins.STATE_NAMES):
+        for i, st in enumerate(skins.ALL_STATES):
             have = st in sk.states
             b = ttk.Button(states, text=st if have else f"{st} (idle)", style="Chip.TButton",
                            command=lambda s=st: self.look_sprite.play(s, hold=4.0))
