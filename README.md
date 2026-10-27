@@ -1,8 +1,24 @@
 # Fishyu — trợ lý & đồng nghiệp AI trên Windows
 
-Fishyu (trước đây là **AutoStudy**) là một app Windows dùng AI có thị giác để **làm việc thay bạn ngay trên màn hình**:
-nhìn vào một vùng bạn chọn, rồi click, kéo thả, gõ phím như một người thật. Bản 2.0 mở rộng từ "tự học"
-sang **mọi việc bạn giao**, và thêm một người bạn để trò chuyện.
+Fishyu (trước đây là **AutoStudy**) là một app Windows dùng AI để **làm việc thay bạn** — trên màn hình (nhìn vào
+một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật) hoặc **thẳng trên file** trong một thư mục — và là
+**người bạn đồng hành** luôn ở cạnh: để ý bạn làm việc bao lâu, nhắc nghỉ, hỏi thăm, cùng bạn tập trung.
+
+**Mới ở bản 2.3**
+- **Làm với file** — như Codex / Claude Code nhưng cho việc văn phòng: trợ lý đọc thẳng Excel (cả công thức), Word,
+  CSV, văn bản; sửa file và chạy đoạn Python để tổng hợp, tính toán, đổi định dạng… **Mỗi thay đổi đều hỏi bạn
+  trước** (xem diff / code, cảnh báo thao tác nguy hiểm), **tự sao lưu** thư mục và **khôi phục** bằng một nút.
+- **Bấm đúng hơn trên màn hình** — Việc chung đọc cấu trúc giao diện của app (UI Automation): biết nút, ô nhập, mục
+  chọn nào đang có và bấm / điền theo số thứ tự thay vì đoán toạ độ.
+- **Đồng hành** — chỉ số nhân vật (tâm trạng, năng lượng, no bụng, thân thiết), cho ăn / xoa đầu / chơi cùng;
+  **Pomodoro** nhân vật ngồi làm cùng; **để ý cửa sổ bạn đang dùng** (chỉ tên + thời gian, lưu trên máy) để nhắc
+  nghỉ, nhắc uống nước, nhắc đi ngủ, và **AI thỉnh thoảng hỏi thăm / gợi ý làm giúp**.
+- **Nhân vật tương tác** — rê chuột trên đầu để xoa, bấm để chọc, 7 hoạt ảnh mới (xoa đầu, giật mình, ăn, nhảy,
+  cổ vũ, vươn vai, ngáp), tự làm trò khi rảnh theo tâm trạng.
+- **Giọng nói** — đọc to câu trả lời bằng giọng tiếng Việt tự nhiên, nhân vật nhép miệng theo; nút **● Nói** để nói
+  thay vì gõ.
+
+**Từ các bản trước**
 
 - **Trò chuyện** — tâm sự, hỏi han, nhờ viết giúp… như với một người bạn. Có thể gửi kèm ảnh vùng màn hình để
   bạn ấy nhìn thấy bạn đang làm gì. Khi bạn nhờ làm việc trên máy, trợ lý đề xuất một công việc, bấm
@@ -35,6 +51,15 @@ sang **mọi việc bạn giao**, và thêm một người bạn để trò chuy
 | Đổi gói nhân vật (ví dụ gói màu hồng) | Bảng theo dõi khi đang làm việc |
 |---|---|
 | ![Gói nhân vật](docs/goi-nhan-vat.png) | ![Bảng theo dõi](docs/bang-theo-doi.png) |
+
+| Làm với file: xin phép trước mỗi thay đổi | Đồng hành: chỉ số, tập trung, nhắc nghỉ, hỏi thăm |
+|---|---|
+| ![Xin phép](docs/xin-phep.png) | ![Đồng hành](docs/dong-hanh.png) |
+
+<details><summary>7 hoạt ảnh tương tác mới của chú cá Fishyu</summary>
+
+![Hoạt ảnh mới](docs/hoat-anh-moi.png)
+</details>
 
 ![Thông báo nổi tự tìm chỗ trống, né vùng làm việc (khung đỏ)](docs/thong-bao.png)
 
@@ -71,6 +96,17 @@ Bản 1.x (AutoStudy) vẫn được giữ nguyên ở nhánh [`v1`](../../tree/
 5. Giao việc ở mục **Công việc**, nhờ trong **Trò chuyện**, hoặc bấm **Bắt đầu tự học**. Dừng bất cứ lúc nào bằng
    **F8** hoặc nút *Dừng* (F8 cũng tạm dừng hàng đợi).
 
+### Chọn chế độ khi giao việc
+
+| Chế độ | Dùng khi | Cách làm |
+|---|---|---|
+| **Việc chung** | việc trong một app trên màn hình: điền form, trả lời tin nhắn, soạn thư, click lặp lại… | nhìn vùng màn hình + đọc cấu trúc giao diện, dùng chuột / bàn phím |
+| **Làm với file** | việc với file trong một thư mục: tổng hợp Excel, viết báo cáo từ số liệu, sửa hàng loạt văn bản, đổi tên / sắp xếp file… | đọc file, sửa file, chạy Python — **hỏi duyệt từng thay đổi**, tự sao lưu |
+| **Tự học** | bài học, bài kiểm tra trực tuyến | như bản 1.x |
+
+Việc với file mà dùng được **Làm với file** thì nên chọn nó: nhanh, chính xác từng con số, không đụng tới chuột,
+nhân vật nổi vẫn ở lại chơi cùng bạn trong lúc trợ lý làm.
+
 ### Viết yêu cầu sao cho trợ lý làm tốt
 
 Nói rõ **làm gì**, **ở đâu**, **xong thì thế nào là đạt**, và điều **không được làm**. Ví dụ:
@@ -80,16 +116,25 @@ Nói rõ **làm gì**, **ở đâu**, **xong thì thế nào là đạt**, và �
 
 > Mở Gmail, soạn thư cảm ơn chị Lan vì đã đặt hàng hôm qua, giọng thân thiện, ký tên Thanh. Lưu nháp, KHÔNG gửi.
 
+> (Làm với file) Gộp các file bán hàng tháng 7, 8, 9 trong thư mục thành một file "Tong_hop_Q3.xlsx": mỗi tháng
+> một sheet, thêm sheet "Tổng" theo từng sản phẩm. Không sửa file gốc.
+
 ## Cách hoạt động
 
 Mỗi bước: chụp vùng → gửi ảnh + yêu cầu + nhật ký các bước trước cho AI → AI trả JSON gồm tối đa 6 thao tác
 (`click`, `double_click`, `right_click`, `drag`, `type`, `key`, `scroll`, `wait`, và với Việc chung thêm
-`open_app` / `switch_app`) và trạng thái → app thực hiện → lặp lại.
+`open_app` / `switch_app`, `click_element` / `set_text` / `select_element` theo số thứ tự phần tử giao diện) và
+trạng thái → app thực hiện → lặp lại.
+
+**Làm với file** không chụp màn hình: mỗi bước AI gọi tối đa 4 công cụ — `list_dir`, `read_file`, `search` (chỉ
+đọc, không cần hỏi) và `write_file`, `edit_file`, `run_python` (thay đổi — luôn chờ bạn bấm *Cho phép*). Kết quả
+công cụ quay lại cho AI ở bước sau. Đoạn Python chạy bằng chính `Fishyu.exe --run-script` (bản exe không cần cài
+Python), thư mục hiện tại là thư mục làm việc, có giới hạn thời gian; app báo lại những file được tạo / sửa / xoá.
 
 | Chế độ | Trạng thái AI trả về |
 |---|---|
 | Tự học | `working`, `next_clicked` (đã sang trang), `all_done`, `blocked` |
-| Việc chung | `working`, `need_user` (hỏi bạn, kèm `question`), `done` (kèm `report`), `blocked` |
+| Việc chung / Làm với file | `working`, `need_user` (hỏi bạn, kèm `question`), `done` (kèm `report`), `blocked` |
 
 Các lớp an toàn:
 - Toạ độ ngoài vùng bị chặn, không bao giờ click ra ngoài.
@@ -111,6 +156,9 @@ Các lớp an toàn:
 - Khi bị kẹt (màn hình đứng yên 6 bước, AI báo kẹt, hoặc lỗi bất ngờ), app **tự khởi động lại** với trí nhớ sạch và
   được nhắc đổi cách làm; quá số lần cho phép thì dừng và báo cho bạn.
 - Hết tiền / hết hạn mức key thì dừng ngay, không thử lại vô ích.
+- Làm với file: chỉ đọc / ghi bên trong thư mục đã chọn; mọi thay đổi chờ bạn duyệt; cả thư mục được sao lưu vào
+  `%APPDATA%\AutoStudy\backups\` trước thay đổi đầu tiên (thư mục quá lớn thì sao lưu từng file được sửa); file đang
+  mở trong Excel / Word không bị ghi đè; bấm Dừng là đoạn code đang chạy bị dừng ngay.
 
 **Kéo thả** (bài nối, sắp xếp, kéo từ vào chỗ trống, thanh trượt): app nhấn giữ ở mục nguồn, kéo từ từ tới đích,
 rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt nhận như chuột thật. Nếu kéo không ăn, AI tự thử cách
@@ -127,15 +175,26 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 | Mức suy nghĩ của AI | "Thấp" (mặc định) nhanh hơn nhiều; "Tắt" nhanh nhất nhưng dễ sai câu khó. |
 | Ảnh gửi AI rộng | 1024 nhanh hơn, 1600 đọc chữ nhỏ tốt hơn. |
 | Thông báo nổi | Bật/tắt, thời gian tự ẩn, có báo tiến độ hay không, âm báo, báo khi trợ lý trả lời lúc bạn ở cửa sổ khác. |
+| UI Automation | Việc chung đọc cấu trúc giao diện để bấm / điền chính xác (bật mặc định). |
+| Đồng hành (trang riêng) | Mức AI hỏi thăm, nhắc nghỉ sau bao nhiêu phút, nhắc uống nước / đi ngủ, để ý cửa sổ, cho AI biết tên cửa sổ hay chỉ tên chương trình, thời lượng Pomodoro. |
+| Giọng nói | Đọc to câu trả lời (tắt mặc định), giọng Hoài My / Nam Minh, tốc độ, đọc cả lời nhắc, nói xong gửi luôn, model nghe cho API kiểu OpenAI. |
 
 ## Dữ liệu của bạn
 
 Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để bản 2.x đọc lại được cấu hình của bản 1.x):
 `config.json` (cấu hình, kể cả API key dạng chữ thường), `tasks.json` (công việc), `chat.json` (trò chuyện),
-`memory.json` (những gì trợ lý nhớ về bạn), `skins\` (gói nhân vật đã cài), `log.txt` (nhật ký).
+`memory.json` (những gì trợ lý nhớ về bạn), `skins\` (gói nhân vật đã cài), `log.txt` (nhật ký),
+`companion.json` (chỉ số nhân vật, số lượt tập trung), `activity.json` (thời gian dùng từng chương trình / cửa sổ,
+giữ 14 ngày), `backups\` (bản sao lưu của chế độ Làm với file), `scripts\` (các đoạn code đã chạy, giữ 60 đoạn gần
+nhất), `voice\` (âm thanh tạm).
 Khi bật, tên các cửa sổ đang mở được gửi kèm cho AI lúc làm Việc chung (tắt trong Cài đặt).
 Ở chế độ Chill, nhân vật nổi chỉ biết **lúc** bạn gõ phím để quay xuống nhìn bàn phím — không ghi lại phím nào,
 không gửi đi đâu; tắt được trong Cài đặt. Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
+Phần Đồng hành chỉ ghi **tên cửa sổ và thời gian** (không chụp màn hình, không ghi phím; cửa sổ ẩn danh và cửa sổ
+có chữ "mật khẩu / ngân hàng / đăng nhập" không bị ghi tên). Khi trò chuyện / hỏi thăm, AI được biết tóm tắt này —
+tắt ô *Cho AI biết tên cửa sổ* thì AI chỉ biết tên chương trình; tắt hẳn *Để ý cửa sổ* thì không ghi gì. Khi bật
+giọng nói, câu được đọc gửi tới dịch vụ giọng đọc của Microsoft Edge; khi bấm *Nói*, đoạn ghi âm gửi tới nhà cung
+cấp AI bạn chọn để chuyển thành chữ.
 
 ## Lưu ý
 
@@ -157,7 +216,11 @@ python app.py
 | Tệp | Vai trò |
 |---|---|
 | `app.py` | Giao diện: trò chuyện, công việc, tự học, kết nối AI, cài đặt, nhật ký, hộp thoại giao việc |
-| `agent.py` | Vòng lặp chụp → hỏi AI → thao tác, chế độ Tự học và Việc chung, hỏi lại người dùng |
+| `agent.py` | Vòng lặp chụp → hỏi AI → thao tác, chế độ Tự học, Việc chung và Làm với file, hỏi lại / xin duyệt |
+| `filetools.py` / `script_runner.py` / `approve.py` | Làm với file: công cụ đọc / sửa, sao lưu & khôi phục, chạy Python, hộp thoại xin phép |
+| `uia.py` | Đọc cấu trúc giao diện (UI Automation) và bấm / điền theo phần tử |
+| `companion.py` / `companion_page.py` / `stats.py` / `focus.py` / `activity.py` | Đồng hành: quy tắc nhắc nhở & hỏi thăm, trang Đồng hành, chỉ số nhân vật, Pomodoro, ghi thời gian dùng máy |
+| `voice.py` / `voice_ui.py` | Đọc to (Edge TTS / SAPI), ghi âm và chuyển giọng nói thành chữ |
 | `prompts.py` | Lời nhắc hệ thống cho từng chế độ |
 | `tasks.py` / `chat.py` / `memory.py` | Hàng đợi công việc (hẹn giờ, lặp lại), lịch sử trò chuyện, trí nhớ về người dùng |
 | `apps.py` | Liệt kê / tìm / mở / chuyển cửa sổ ứng dụng, đưa cửa sổ vào vùng |
