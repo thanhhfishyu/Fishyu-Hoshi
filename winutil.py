@@ -321,3 +321,41 @@ def shortcut_exists(where: str, name: str) -> bool:
     import os
     folder = special_folder(where)
     return bool(folder) and os.path.isfile(os.path.join(folder, f"{name}.lnk"))
+
+
+# ------------------------------------------------------------------ nhân vật nổi (2.2)
+def cursor_pos(tk_root=None) -> tuple[int, int]:
+    """Vị trí con trỏ chuột trên toàn màn hình (pixel thật)."""
+    if IS_WIN:
+        pt = _POINT()
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        return pt.x, pt.y
+    if tk_root is not None:
+        return tk_root.winfo_pointerxy()
+    return 0, 0
+
+
+def foreground_fullscreen() -> bool:
+    """True nếu cửa sổ đang dùng phủ kín cả một màn hình (xem phim, chơi game, trình chiếu)."""
+    if not IS_WIN:
+        return False
+    u = ctypes.windll.user32
+    u.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = u.GetForegroundWindow()
+    if not hwnd:
+        return False
+    cls = ctypes.create_unicode_buffer(64)
+    u.GetClassNameW(ctypes.c_void_p(hwnd), cls, 64)
+    if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd"):  # màn hình nền / taskbar
+        return False
+    r = _RECT()
+    u.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r))
+    u.MonitorFromWindow.restype = ctypes.c_void_p
+    mon = u.MonitorFromWindow(ctypes.c_void_p(hwnd), 2)
+    mi = _MONITORINFO()
+    mi.cbSize = ctypes.sizeof(_MONITORINFO)
+    if not u.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(mi)):
+        return False
+    m = mi.rcMonitor
+    return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+

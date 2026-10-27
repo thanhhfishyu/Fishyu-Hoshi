@@ -1,5 +1,20 @@
 # Nhật ký thay đổi
 
+## 2.2.0
+
+### Mới
+- **Hai chế độ: Chill và Làm việc** (chọn ở thanh bên).
+  - **Chill**: nhân vật nổi trên màn hình chơi cùng bạn — đi theo chuột, chuột ở trên cao thì bám cạnh cửa sổ leo
+    lên thanh tiêu đề (cạnh hơi cao thì nhảy lên bám), chuột ở thấp thì bước khỏi mép rơi xuống, bạn gõ phím thì
+    đứng lại nhìn xuống bàn phím, rảnh thì ngồi rồi ngủ gật. Kéo để nhấc lên và thả, nhấp đúp để trò chuyện, chuột
+    phải để mở menu. Trợ lý trả lời lúc bạn ở cửa sổ khác thì nhân vật nói bằng bong bóng.
+  - **Làm việc**: ẩn nhân vật, ưu tiên công việc. Khi Fishyu bắt đầu một việc, nhân vật tự nghỉ để không vướng chuột;
+    xong việc thì quay lại và báo kết quả.
+  - Tự ẩn khi bạn xem phim / chơi game toàn màn hình. Chỉ biết lúc bạn gõ phím, không ghi lại phím nào.
+- Gói nhân vật thêm 6 trạng thái tuỳ chọn cho nhân vật nổi: `walk`, `climb`, `fall`, `drag`, `type`, `sit`
+  (thiếu thì dùng trạng thái gần giống), và khoá `character.facing` để chỉ cần vẽ một hướng.
+- Gói mẫu có thêm `khung_can_chinh.png` (lớp căn chỉnh 512×512) và `tong_quan_trang_thai.png`.
+
 ## 2.1.0
 
 ### Sửa lỗi
