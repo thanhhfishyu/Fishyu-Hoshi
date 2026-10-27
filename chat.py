@@ -109,7 +109,7 @@ def _reply_and_task(data: dict) -> tuple[str, dict | None]:
         task = {
             "title": str(task.get("title")).strip()[:120],
             "instruction": str(task.get("instruction") or task.get("title")).strip(),
-            "mode": "study" if str(task.get("mode", "")).lower() == "study" else "general",
+            "mode": m if (m := str(task.get("mode", "")).lower()) in ("study", "tools") else "general",
             "schedule": str(task.get("schedule") or "").strip(),
         }
     else:

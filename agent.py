@@ -1,8 +1,10 @@
 """Vòng lặp làm việc: chụp vùng -> hỏi AI -> thực hiện thao tác -> lặp lại.
 
-Hai chế độ:
+Ba chế độ:
 - "study"   — tự học (giữ nguyên cách làm của bản 1.x): làm hết trang rồi bấm sang trang mới.
-- "general" — việc bất kỳ người dùng giao: tự làm, hỏi lại khi cần, báo cáo khi xong.
+- "general" — việc bất kỳ người dùng giao: tự làm trên màn hình, hỏi lại khi cần, báo cáo khi xong.
+- "tools"   — làm thẳng trên file trong một thư mục (như Codex / Claude Code): không chụp màn hình, đọc / sửa file
+              và chạy đoạn Python; mọi thay đổi đều chờ bạn duyệt.
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from collections import deque
 import capture
 from actions import ALLOWED_KEYS, GENERAL_KEYS, Executor, OutOfRegion, Stopped
 from llm import LLMError, QuotaError, complete_with_retry, extract_json, make_client
-from prompts import STUDY_PROMPT, general_prompt
+from prompts import STUDY_PROMPT, general_prompt, tools_prompt
 
 # giữ tên cũ để mã/bản vá viết cho 1.x vẫn import được
 SYSTEM_PROMPT = STUDY_PROMPT
@@ -49,7 +51,8 @@ class Agent(threading.Thread):
         self.on_event = on_event or _noop
         self.task = task
         self.mode = getattr(task, "mode", "study") or "study"
-        self.region = tuple(region or cfg.region)
+        r = region or cfg.region
+        self.region = tuple(r) if r else None     # chế độ "tools" không cần vùng màn hình
         self.input_busy = input_busy or threading.Event()
         self.stop_event = threading.Event()
         self.pause_event = threading.Event()     # bật = tạm dừng giữa hai bước
@@ -57,7 +60,11 @@ class Agent(threading.Thread):
         self.client = None
         self.outcome: tuple[str, str] = ("stopped", "chưa chạy")
         self._answers: queue.Queue[str] = queue.Queue()
+        self._approvals: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.waiting_question = ""
+        self.waiting_change = None                 # thay đổi đang chờ bạn duyệt (chế độ "tools")
+        self.ex = None
+        self.ws = None
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
         self._elements_text = ""
 
@@ -92,6 +99,17 @@ class Agent(threading.Thread):
     def answer(self, text: str) -> None:
         """Người dùng trả lời câu hỏi đang chờ."""
         self._answers.put(text.strip())
+
+    def approve(self, ok: bool, note: str = "") -> None:
+        """Người dùng duyệt (hoặc từ chối) thay đổi đang chờ."""
+        self._approvals.put((bool(ok), (note or "").strip()))
+
+    def _sleep(self, seconds: float) -> None:
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.stop_event.is_set():
+                raise Stopped()
+            time.sleep(min(0.1, max(0.0, end - time.time())))
 
     @property
     def title(self) -> str:
@@ -154,21 +172,30 @@ class Agent(threading.Thread):
         cfg = self.cfg
         self.client = make_client(cfg)
         general = self.mode == "general"
-        self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
-                           fast=cfg.fast_mode, input_busy=self.input_busy,
-                           allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
-                           allow_apps=general and bool(getattr(cfg, "allow_apps", True)),
-                           fit_windows=bool(getattr(cfg, "fit_windows", True)))
         self.page, self.step = 1, 0
         self.last_call = 0.0
         self.max_steps = int(getattr(self.task, "max_steps", 0) or 0) or (
-            cfg.general_max_steps if self.mode == "general" else cfg.max_steps)
-        mode_label = "việc chung" if self.mode == "general" else "học tập"
-        self.log(f"▶ Bắt đầu [{mode_label}] {self.title} — vùng {self.region}, model {cfg.model}, "
-                 f"suy nghĩ: {cfg.reasoning}, ảnh {cfg.image_max_width}px"
-                 f"{', chế độ nhanh' if cfg.fast_mode else ''}")
+            cfg.max_steps if self.mode == "study" else cfg.general_max_steps)
+        if self.mode == "tools":
+            import filetools
+            try:
+                self.ws = filetools.Workspace(getattr(self.task, "workspace", ""), self.title, self.log)
+            except filetools.ToolError as e:
+                return "failed", str(e)
+            self.log(f"▶ Bắt đầu [làm với file] {self.title} — thư mục {self.ws.root}, model {cfg.model}")
+            loop = self._loop_tools
+        else:
+            self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
+                               fast=cfg.fast_mode, input_busy=self.input_busy,
+                               allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
+                               allow_apps=general and bool(getattr(cfg, "allow_apps", True)),
+                               fit_windows=bool(getattr(cfg, "fit_windows", True)))
+            mode_label = "việc chung" if general else "học tập"
+            self.log(f"▶ Bắt đầu [{mode_label}] {self.title} — vùng {self.region}, model {cfg.model}, "
+                     f"suy nghĩ: {cfg.reasoning}, ảnh {cfg.image_max_width}px"
+                     f"{', chế độ nhanh' if cfg.fast_mode else ''}")
+            loop = self._loop_general if general else self._loop
         self._event("started", self.title)
-        loop = self._loop_general if self.mode == "general" else self._loop
         restarts, restart_page, note = 0, self.page, ""
         while True:
             try:
@@ -189,7 +216,11 @@ class Agent(threading.Thread):
                 where = "trên trang này" if self.mode == "study" else "cho việc này"
                 self.log(f"↻ Tự khởi động lại ({restarts}/{cfg.max_restarts} {where}) — {why}")
                 self._event("restart", why)
-                if self.mode == "study":
+                if self.mode == "tools":
+                    note = (f"NOTE: the previous attempt got stuck ({why[:200]}). Your step memory was reset; "
+                            "files you already changed are still changed. List the workspace again, check what is "
+                            "already done and continue with a different approach.")
+                elif self.mode == "study":
                     note = (f"NOTE: the previous attempt on this page got stuck ({why[:200]}). Your memory "
                             "was reset. Look at the screenshot carefully and decide fresh what is still "
                             "undone. If something you did earlier seems to have had no effect, use a "
@@ -200,7 +231,7 @@ class Agent(threading.Thread):
                             "reset. Look at the screenshot carefully, work out what is already done and "
                             "what remains, and use a different method than before. If you cannot make "
                             "progress, ask the user (need_user) or report blocked.")
-                self.ex._sleep(2.0)
+                self._sleep(2.0)
 
     # ------------------------------------------------------------------ dùng chung
     def _observe(self, prev_thumb, unchanged_streak):
@@ -214,9 +245,9 @@ class Agent(threading.Thread):
         cfg = self.cfg
         wait = cfg.min_interval - (time.time() - self.last_call)  # giãn cách gọi API cho hợp quota
         if wait > 0:
-            self.ex._sleep(wait)
+            self._sleep(wait)
         self.last_call = time.time()
-        jpeg = capture.prepare(img, cfg.image_max_width, cfg.draw_grid)
+        jpeg = capture.prepare(img, cfg.image_max_width, cfg.draw_grid) if img is not None else None
         raw = complete_with_retry(self.client, system, user_text, jpeg, self.stop_event, self.log)
         return extract_json(raw)
 
@@ -427,4 +458,172 @@ class Agent(threading.Thread):
                     raise Finished("blocked", report or thought or "Không làm tiếp được.")
             else:
                 blocked_streak = 0
+        return "stopped", f"đạt giới hạn {self.max_steps} bước mà chưa xong"
+
+    # ------------------------------------------------------------------ chế độ Làm với file
+    def _approve(self, change) -> tuple[bool, str]:
+        """Đưa thay đổi cho người dùng xem trước, chờ Cho phép / Từ chối (hoặc bị dừng)."""
+        change.backup_note = self.ws.backup_status()
+        self.waiting_change = change
+        self.waiting_question = "Xin duyệt: " + change.title
+        self.log(f"? Xin bạn duyệt: {change.title}")
+        self._event("approval", change.title, change=change)
+        try:
+            while True:
+                if self.stop_event.is_set():
+                    raise Stopped()
+                try:
+                    ok, note = self._approvals.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                self.log(("✓ Bạn cho phép" if ok else "✗ Bạn không cho phép") + (f" — góp ý: {note}" if note else ""))
+                self._event("answered", "cho phép" if ok else "từ chối", approved=ok)
+                return ok, note
+        finally:
+            self.waiting_question = ""
+            self.waiting_change = None
+
+    def _tool(self, a: dict) -> str:
+        """Chạy một công cụ AI yêu cầu; trả về dòng kết quả đưa lại cho AI."""
+        import filetools
+        ws = self.ws
+        typ = str(a.get("type", "")).strip().lower()
+        path = str(a.get("path") or ".")
+        try:
+            if typ == "list_dir":
+                self.log(f"   ▤ xem thư mục {path}")
+                return f"list_dir {path}:\n" + ws.list_dir(path, a.get("depth") or 2)
+            if typ == "read_file":
+                self.log(f"   ▤ đọc {path}")
+                return f"read_file {path}:\n" + ws.read_file(path, a.get("start") or 1, a.get("lines") or 300,
+                                                            a.get("sheet") or "", a.get("start_row") or 1,
+                                                            a.get("rows") or 60)
+            if typ == "search":
+                self.log(f"   ⌕ tìm \"{str(a.get('pattern', ''))[:40]}\" trong {path}")
+                return f"search {a.get('pattern', '')!r} in {path}:\n" + ws.search(a.get("pattern"), path,
+                                                                                 a.get("glob") or "")
+            if typ in ("write_file", "edit_file", "run_python"):
+                if typ == "write_file":
+                    ch = ws.propose_write(a.get("path"), a.get("content"))
+                elif typ == "edit_file":
+                    ch = ws.propose_edit(a.get("path"), a.get("old"), a.get("new"), bool(a.get("all")))
+                else:
+                    ch = ws.propose_run(a.get("code"), a.get("why") or "", a.get("timeout") or 60)
+                label = ch.title
+                ok, note = self._approve(ch)
+                if not ok:
+                    return (f"{typ} ({label}): DENIED by the user — nothing was changed."
+                            + (f' User says: "{note}"' if note else " (no reason given — ask if unsure)"))
+                self._wait_if_paused()
+                result = ws.apply(ch, self.stop_event)
+                self.log("   → " + result.split("\n", 1)[0])
+                return f"{typ} ({label}): {result}"
+            return f"FAILED: unknown tool '{typ}'. Use list_dir, read_file, search, write_file, edit_file, run_python."
+        except filetools.Cancelled:
+            raise Stopped()
+        except filetools.ToolError as e:
+            self.log(f"   ✗ {typ}: {e}")
+            return f"FAILED {typ} {path}: {e}"
+        except (OSError, ValueError, TypeError) as e:
+            self.log(f"   ✗ {typ}: {e}")
+            return f"FAILED {typ} {path}: {e.__class__.__name__}: {e}"
+
+    def _tools_user_text(self, history: list[tuple[str, list[str]]], listing: str) -> str:
+        t = self.task
+        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip(),
+                 f"WORKSPACE folder: {self.ws.root}"]
+        if self.answers:
+            lines.append("Questions you asked and the user's answers (always follow these):")
+            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
+        if self.memory.strip():
+            lines.append("What you know about the user (preferences to respect while working):")
+            lines.append(self.memory.strip())
+        if listing:
+            lines += ["Workspace listing at the start (use list_dir for fresh details):", listing]
+        changes = self.ws.summary()
+        if changes:
+            lines += ["Files changed by you so far:", changes]
+        lines += [f"Step #{self.step} of at most {self.max_steps}.", "Step log (oldest first; tool results under each step):"]
+        if not history:
+            lines.append("(empty — this is the first step)")
+        # giữ đầy đủ kết quả của 4 bước gần nhất, bước cũ hơn chỉ giữ phần đầu cho đỡ tốn token
+        for i, (head, results) in enumerate(history):
+            recent = i >= len(history) - 4
+            lines.append(head)
+            for r in results:
+                lines.append("  → " + (r if recent or len(r) <= 400 else r[:400] + " … (older result shortened)"))
+        return "\n".join(lines)
+
+    def _loop_tools(self, note: str) -> tuple[str, str]:
+        cfg = self.cfg
+        system = tools_prompt(cfg.assistant_name, cfg.user_name)
+        history: list[tuple[str, list[str]]] = []
+        if note:
+            history.append((note, []))
+        try:
+            listing = self.ws.list_dir(".", 2)
+        except Exception as e:  # noqa: BLE001
+            listing = f"(không liệt kê được: {e})"
+        blocked_streak = 0
+        idle_streak = 0
+        while self.step < self.max_steps:
+            if self.stop_event.is_set():
+                raise Stopped()
+            self._wait_if_paused()
+            self.step += 1
+            t0 = time.time()
+            try:
+                data = self._call_model(system, self._tools_user_text(history, listing), None)
+            except QuotaError:
+                raise
+            except LLMError as e:
+                if self.stop_event.is_set():
+                    raise Stopped()
+                self.log(f"⚠ {e}")
+                history.append((f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})", []))
+                continue
+            listing = ""   # danh sách ban đầu chỉ gửi lần đầu
+            thought = str(data.get("thought", "")).strip()
+            status = str(data.get("status", "working")).strip().lower()
+            if status not in GENERAL_STATUS:
+                status = {"all_done": "done"}.get(status, "working")
+            self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            self._event("step", thought, step=self.step, status=status)
+
+            if status == "need_user":
+                question = str(data.get("question") or thought or "Mình cần bạn xác nhận để làm tiếp.").strip()
+                ans = self._ask(question)
+                history.append((f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}", []))
+                blocked_streak = 0
+                continue
+
+            acts = data.get("actions") if isinstance(data.get("actions"), list) else []
+            acts = [a for a in acts if isinstance(a, dict)][:4]
+            results = []
+            for a in acts:
+                if self.stop_event.is_set():
+                    raise Stopped()
+                results.append(self._tool(a))
+            history.append((f"step {self.step} status={status}; thought={thought[:200]}", results))
+            if len(history) > 30:
+                history = history[-30:]
+
+            report = str(data.get("report") or "").strip()
+            if status == "done":
+                text = report or thought or "Đã làm xong."
+                changes = self.ws.summary()
+                if changes:
+                    text += "\n\n" + changes
+                if self.ws.backup_dir:
+                    text += "\n(Đã sao lưu thư mục trước khi sửa — khôi phục được trong mục Công việc.)"
+                raise Finished("done", text)
+            if status == "blocked":
+                blocked_streak += 1
+                if blocked_streak >= 3:
+                    raise Finished("blocked", report or thought or "Không làm tiếp được.")
+            else:
+                blocked_streak = 0
+            idle_streak = 0 if acts else idle_streak + 1
+            if idle_streak >= 4:
+                raise Stuck("AI không dùng công cụ nào trong 4 bước liền")
         return "stopped", f"đạt giới hạn {self.max_steps} bước mà chưa xong"

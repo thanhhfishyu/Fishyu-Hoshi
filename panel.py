@@ -101,7 +101,7 @@ class LivePanel:
 
     def _region(self):
         ag = self.agent
-        return tuple(int(v) for v in ag.region) if ag else None
+        return tuple(int(v) for v in ag.region) if ag and ag.region else None
 
     def _place(self, force_free: bool = False):
         self.win.update_idletasks()
@@ -215,7 +215,9 @@ class LivePanel:
             parts.insert(0, f"trang {ag.page}")
         if ag.paused:
             parts.append("đang tạm dừng")
-        if ag.waiting_question:
+        if getattr(ag, "waiting_change", None) is not None:
+            parts.append("đang chờ bạn duyệt")
+        elif ag.waiting_question:
             parts.append("đang chờ bạn trả lời")
         self.l_status.configure(text=" · ".join(parts))
         if ag.is_alive():
@@ -253,6 +255,9 @@ class LivePanel:
         if kind == "question":
             self.sprite.play("ask", hold=None)
             self.l_thought.configure(text="Mình đang chờ bạn trả lời câu hỏi (ở thông báo bên cạnh).")
+        elif kind == "approval":
+            self.sprite.play("ask", hold=None)
+            self.l_thought.configure(text="Mình đang chờ bạn xem và duyệt thay đổi (cửa sổ xin phép).")
         elif kind == "answered":
             self.sprite.play("happy", hold=1.5)
         elif kind == "paused":
