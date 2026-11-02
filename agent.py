@@ -63,6 +63,7 @@ class Agent(threading.Thread):
         self._approvals: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.waiting_question = ""
         self.waiting_change = None                 # thay đổi đang chờ bạn duyệt (chế độ "tools")
+        self.fatal = False                         # dừng vì lỗi kết nối AI (key / model / hạn mức)
         self.ex = None
         self.ws = None
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
@@ -150,8 +151,9 @@ class Agent(threading.Thread):
                 status, reason = self._supervise()
         except Stopped:
             status, reason = "stopped", "đã dừng theo yêu cầu"
-        except QuotaError as e:
+        except QuotaError as e:   # hết hạn mức, key sai, không có model: làm tiếp chỉ lặp lại lỗi
             status, reason = "failed", str(e)
+            self.fatal = True
         except Stuck as e:
             status = "blocked"
             reason = f"vẫn bị kẹt sau {self.cfg.max_restarts} lần tự khởi động lại — {e}"
