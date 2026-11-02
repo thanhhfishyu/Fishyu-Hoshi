@@ -31,6 +31,8 @@ import updates  # noqa: E402
 from agent import Agent  # noqa: E402
 from approve import ApprovalDialog  # noqa: E402
 from companion_page import CompanionMixin  # noqa: E402
+from games_ui import GamesMixin  # noqa: E402
+from journal_ui import JournalMixin  # noqa: E402
 from voice_ui import VoiceMixin  # noqa: E402
 from look import LookMixin  # noqa: E402
 from memory import MemoryStore  # noqa: E402
@@ -83,14 +85,14 @@ BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_pro
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
          "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
          "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
-         "voice_autosend"]
+         "voice_autosend", "memory_compact"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin, CompanionMixin, VoiceMixin):
+class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -124,8 +126,10 @@ class App(LookMixin, CompanionMixin, VoiceMixin):
         self.panel = LivePanel(self)
         self.pet = DesktopPet(self)
         self.notifier.capture_active = lambda: bool(self.agent and self.agent.is_alive())
+        self._init_games()
         self._init_companion()
         self._init_voice()
+        self._init_journal()
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
@@ -543,7 +547,8 @@ class App(LookMixin, CompanionMixin, VoiceMixin):
         cfg = copy.deepcopy(self.cfg)
         mem = self.memory.text() if cfg.memory_enabled else ""
         system, user_text = chatmod.build_request(self.chat, cfg, self.tasks.summary(), mem,
-                                                  status=self._companion_status())
+                                                  status=self._companion_status(),
+                                                  journal=self.journal.text() if cfg.memory_enabled else "")
         region = tuple(cfg.region) if with_img and cfg.region else None
 
         def work():
@@ -1062,6 +1067,8 @@ class App(LookMixin, CompanionMixin, VoiceMixin):
         ttk.Button(mb, text="Xoá dòng", style="Ghost.TButton", command=self._mem_delete).pack(side="left")
         ttk.Button(mb, text="Xoá hết", style="Ghost.TButton", command=self._mem_clear).pack(side="left", padx=6)
         self._mem_refresh()
+        ttk.Separator(me).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 2))
+        self._journal_widgets(me, 9)
 
         # ---- khi làm việc
         act = card(body, self.theme)
