@@ -18,6 +18,15 @@ class QuotaError(LLMError):
     """Hết tiền / hết hạn mức: thử lại cũng vô ích nên dừng hẳn."""
 
 
+class FatalLLMError(QuotaError):
+    """Key sai / không có quyền / không có model hoặc đường dẫn (401, 403, 404): làm tiếp chỉ lặp lại lỗi,
+    nên việc đang làm dừng hẳn và báo rõ cần sửa gì (trước đây trợ lý cứ thử lại mỗi vài giây tới hết số bước)."""
+
+    def __init__(self, msg: str, status: int = 0):
+        super().__init__(msg)
+        self.status = status
+
+
 class RateLimitError(LLMError):
     def __init__(self, msg: str, retry_after: float | None = None, status: int = 429):
         super().__init__(msg)
@@ -106,9 +115,11 @@ def _raise_for(resp: requests.Response) -> None:
             k in low for k in ("insufficient", "balance", "credit", "额度", "余额", "out of quota"))):
         raise QuotaError(f"Key đã hết hạn mức / hết tiền — {msg}")
     if resp.status_code in (401, 403) or "API key not valid" in detail:
-        raise LLMError(f"Key không hợp lệ hoặc không có quyền dùng model này — {msg}")
+        raise FatalLLMError(f"Key không hợp lệ hoặc không có quyền dùng model này — {msg}", resp.status_code or 401)
     if resp.status_code == 404:
-        raise LLMError(f"Không tìm thấy model/đường dẫn — kiểm tra tên model và Base URL. {msg}")
+        hint = ("nhà cung cấp (proxy) hiện không phục vụ model này — vào Kết nối AI chọn model khác (bấm Tải danh "
+                "sách) rồi Kiểm tra key" if "upstream" in low else "kiểm tra tên model và Base URL ở mục Kết nối AI")
+        raise FatalLLMError(f"Không tìm thấy model/đường dẫn ({hint}). {msg}", 404)
     raise LLMError(msg)
 
 
@@ -276,6 +287,12 @@ def complete_with_retry(client, system, user_text, image, stop_event, log,
         except RateLimitError as e:
             wait = e.retry_after or delay
             log(f"⏳ {e.friendly()}, chờ {wait:.0f}s rồi thử lại...")
+        except FatalLLMError as e:
+            # 404 đôi khi chỉ là trục trặc tạm của proxy: thử thêm 2 lần, vẫn lỗi thì dừng hẳn
+            if e.status != 404 or attempt >= 2 or attempt == max_retries:
+                raise
+            wait = 4.0 * (attempt + 1)
+            log(f"⚠ {str(e)[:160]} — thử lại sau {wait:.0f}s ({attempt + 1}/2)")
         except requests.RequestException as e:
             wait = delay
             log(f"⚠ Lỗi mạng ({e.__class__.__name__}), thử lại sau {wait:.0f}s")

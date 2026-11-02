@@ -1,5 +1,23 @@
 # Nhật ký thay đổi
 
+## 2.3.1
+
+### Sửa lỗi
+- **Gõ tiếng Việt trong ô chat làm bật menu hệ thống** (Khôi phục / Di chuyển / … / Đóng), gõ tiếp là trúng *Đóng*
+  và app tắt. Một số bộ gõ gửi kèm phím Alt khi gõ chữ; giờ cửa sổ Fishyu (và hộp thoại giao việc, xin phép) bỏ qua
+  lệnh mở menu hệ thống từ bàn phím. Bấm chuột vào biểu tượng / chuột phải thanh tiêu đề vẫn mở menu như thường.
+- **Lỗi "argument 2: TypeError: expected LP__RECT instance…" lặp lại mỗi 5 giây** trong nhật ký và bảng theo dõi.
+  Hai phần của app khai báo khác nhau cho cùng một hàm Windows dùng chung; giờ mỗi phần dùng bản khai báo riêng.
+  Lỗi này còn làm phần Đồng hành (nhắc nghỉ, hỏi thăm, chào hỏi) và việc nhân vật tự ẩn khi xem phim / chơi game toàn
+  màn hình không chạy được — nay đã chạy lại.
+- Lỗi lặp lại trong phần Đồng hành chỉ ghi vào nhật ký một lần.
+- **Trợ lý gõ tiếng Việt có dấu bị nát khi bật bộ gõ** (Vietnamese Telex của Windows, Unikey…): chữ không dấu bị
+  bộ gõ biến đổi, chữ có dấu dồn hết xuống cuối câu ("Cho bn, hin ti…ạạờảà"). Giờ mọi ký tự được gõ bằng sự kiện
+  Unicode và bộ gõ được tạm tắt trong lúc trợ lý gõ (bật lại ngay sau đó) — không cần tự tắt Telex / Unikey nữa.
+- **Lỗi "Không tìm thấy model… HTTP 404" lặp mỗi vài giây, việc không chạy**: key sai hoặc model không còn ở nhà
+  cung cấp thì trước đây trợ lý cứ thử lại tới hết số bước. Giờ thử thêm 2 lần (phòng trục trặc tạm), vẫn lỗi thì
+  dừng việc, tạm dừng hàng đợi và hiện thông báo kèm nút **Mở Kết nối AI** để chọn model khác.
+
 ## 2.3.0
 
 Từ một app "chat với AI" thành người bạn đồng hành: làm việc chính xác hơn, để ý bạn đang làm gì, hỏi thăm,
