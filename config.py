@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.4.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
