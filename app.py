@@ -1800,7 +1800,19 @@ class App(LookMixin, CompanionMixin, VoiceMixin):
         self.notifier.notify("question", f"{name} hỏi bạn", "Đây là câu hỏi thử — gõ gì đó rồi bấm Gửi.",
                              ask=lambda a: self.log(f"Thử thông báo — bạn trả lời: {a}"), force=True)
 
+    def _guard_keys(self, win):
+        """Chặn menu hệ thống bật lên do bàn phím (bộ gõ tiếng Việt) trên cửa sổ có ô nhập chữ."""
+        def go():
+            try:
+                if win.winfo_exists():
+                    win.update_idletasks()
+                    winutil.block_keyboard_sysmenu(win)
+            except tk.TclError:
+                pass
+        win.after(150, go)
+
     def _startup_checks(self):
+        self._guard_keys(self.root)
         due = [t for t in self.tasks.items if t.is_due()]
         future = self.tasks.next_scheduled()
         if due:
@@ -2036,6 +2048,7 @@ class TaskDialog:
                        ).pack(side="right", padx=(0, 8))
         ttk.Button(btns, text="Huỷ", style="Ghost.TButton", command=win.destroy).pack(side="right")
         win.bind("<Escape>", lambda e: win.destroy())
+        app._guard_keys(win)
         self.v_mode.trace_add("write", lambda *_: self._mode_changed())
         self._mode_changed()
         win.after(50, lambda: (win.grab_set(), win.focus_force()))

@@ -6,6 +6,13 @@ import sys
 
 IS_WIN = sys.platform == "win32"
 
+# Dùng bản user32 / kernel32 RIÊNG của module này. `ctypes.windll.user32` là đối tượng dùng chung cả tiến trình:
+# module khác (apps.py, thư viện uiautomation…) đặt argtypes / restype lên đó thì lời gọi ở đây bị lỗi kiểu
+# ("expected LP__RECT instance instead of pointer to _RECT") — bản riêng thì không ai đụng tới được.
+if IS_WIN:
+    _U = ctypes.WinDLL("user32", use_last_error=True)
+    _K = ctypes.WinDLL("kernel32", use_last_error=True)
+
 
 def enable_dpi_awareness() -> None:
     """Bắt buộc gọi trước khi tạo Tk: để toạ độ chuột, ảnh chụp và cửa sổ chọn vùng
@@ -16,7 +23,7 @@ def enable_dpi_awareness() -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # per-monitor
     except Exception:
         try:
-            ctypes.windll.user32.SetProcessDPIAware()
+            _U.SetProcessDPIAware()
         except Exception:
             pass
 
@@ -25,7 +32,7 @@ def virtual_screen() -> tuple[int, int, int, int]:
     """(left, top, width, height) của toàn bộ các màn hình gộp lại."""
     if not IS_WIN:
         return (0, 0, 1920, 1080)
-    u = ctypes.windll.user32
+    u = _U
     return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
             u.GetSystemMetrics(78), u.GetSystemMetrics(79))
 
@@ -35,7 +42,7 @@ class _POINT(ctypes.Structure):
 
 
 def root_at(x: int, y: int) -> int:
-    u = ctypes.windll.user32
+    u = _U
     u.WindowFromPoint.restype = ctypes.c_void_p
     u.WindowFromPoint.argtypes = [_POINT]
     u.GetAncestor.restype = ctypes.c_void_p
@@ -51,7 +58,7 @@ def window_title_at(x: int, y: int) -> str:
     if not hwnd:
         return ""
     buf = ctypes.create_unicode_buffer(256)
-    ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 256)
+    _U.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 256)
     return buf.value
 
 
@@ -78,7 +85,7 @@ class _INPUT(ctypes.Structure):
 
 def _send_mouse(flags: int, dx: int = 0, dy: int = 0) -> None:
     inp = _INPUT(type=0, u=_INPUTUNION(mi=_MOUSEINPUT(dx, dy, 0, flags, 0, 0)))
-    ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+    _U.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
 
 
 def mouse_move_abs(x: int, y: int) -> None:
@@ -98,7 +105,7 @@ def foreground_is_window_at(x: int, y: int) -> bool:
     Dùng để chắc chắn phím gõ chỉ đi vào đúng cửa sổ trong vùng đã chọn."""
     if not IS_WIN:
         return True
-    u = ctypes.windll.user32
+    u = _U
     u.GetForegroundWindow.restype = ctypes.c_void_p
     u.GetAncestor.restype = ctypes.c_void_p
     u.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
@@ -122,7 +129,7 @@ def primary_screen() -> tuple[int, int, int, int]:
     """(left, top, width, height) của màn hình chính."""
     if not IS_WIN:
         return (0, 0, 1920, 1080)
-    u = ctypes.windll.user32
+    u = _U
     return (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
 
 
@@ -131,7 +138,7 @@ def work_areas(fallback: tuple[int, int, int, int] | None = None) -> list[tuple[
     Mỗi phần tử là (left, top, width, height)."""
     if not IS_WIN:
         return [fallback or primary_screen()]
-    u = ctypes.windll.user32
+    u = _U
     areas: list[tuple[tuple[int, int, int, int], bool]] = []
     proc_t = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
                                 ctypes.POINTER(_RECT), ctypes.c_void_p)
@@ -176,7 +183,7 @@ def exclude_from_capture(tk_window) -> bool:
     if not hwnd:
         return False
     try:
-        return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd),
+        return bool(_U.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd),
                                                                   _WDA_EXCLUDEFROMCAPTURE))
     except Exception:  # noqa: BLE001
         return False
@@ -188,7 +195,7 @@ def include_in_capture(tk_window) -> None:
         hwnd = _hwnd_of(tk_window)
         if hwnd:
             try:
-                ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), 0)
+                _U.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), 0)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -200,7 +207,7 @@ def make_no_activate(tk_window) -> None:
     hwnd = _hwnd_of(tk_window)
     if not hwnd:
         return
-    u = ctypes.windll.user32
+    u = _U
     try:
         get = getattr(u, "GetWindowLongPtrW", u.GetWindowLongW)
         set_ = getattr(u, "SetWindowLongPtrW", u.SetWindowLongW)
@@ -218,7 +225,7 @@ def make_no_activate(tk_window) -> None:
 def foreground_hwnd() -> int:
     if not IS_WIN:
         return 0
-    u = ctypes.windll.user32
+    u = _U
     u.GetForegroundWindow.restype = ctypes.c_void_p
     return u.GetForegroundWindow() or 0
 
@@ -226,7 +233,7 @@ def foreground_hwnd() -> int:
 def set_foreground(hwnd: int) -> None:
     if IS_WIN and hwnd:
         try:
-            ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+            _U.SetForegroundWindow(ctypes.c_void_p(hwnd))
         except Exception:  # noqa: BLE001
             pass
 
@@ -328,7 +335,7 @@ def cursor_pos(tk_root=None) -> tuple[int, int]:
     """Vị trí con trỏ chuột trên toàn màn hình (pixel thật)."""
     if IS_WIN:
         pt = _POINT()
-        ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        _U.GetCursorPos(ctypes.byref(pt))
         return pt.x, pt.y
     if tk_root is not None:
         return tk_root.winfo_pointerxy()
@@ -339,7 +346,7 @@ def foreground_fullscreen() -> bool:
     """True nếu cửa sổ đang dùng phủ kín cả một màn hình (xem phim, chơi game, trình chiếu)."""
     if not IS_WIN:
         return False
-    u = ctypes.windll.user32
+    u = _U
     u.GetForegroundWindow.restype = ctypes.c_void_p
     hwnd = u.GetForegroundWindow()
     if not hwnd:
@@ -372,9 +379,9 @@ def idle_seconds() -> float:
     try:
         info = _LASTINPUTINFO()
         info.cbSize = ctypes.sizeof(_LASTINPUTINFO)
-        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        if not _U.GetLastInputInfo(ctypes.byref(info)):
             return 0.0
-        tick = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        tick = _K.GetTickCount() & 0xFFFFFFFF
         return max(0.0, ((tick - info.dwTime) & 0xFFFFFFFF) / 1000.0)
     except Exception:  # noqa: BLE001
         return 0.0
@@ -385,7 +392,57 @@ def foreground_pid() -> int:
         return 0
     try:
         pid = ctypes.c_ulong(0)
-        ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(foreground_hwnd()), ctypes.byref(pid))
+        _U.GetWindowThreadProcessId(ctypes.c_void_p(foreground_hwnd()), ctypes.byref(pid))
         return int(pid.value)
     except Exception:  # noqa: BLE001
         return 0
+
+
+# --------------------------------------------------------------------------- chặn menu hệ thống mở bằng bàn phím
+_WM_SYSCOMMAND, _SC_KEYMENU = 0x0112, 0xF100
+_guards: dict[int, tuple] = {}     # hwnd → (hàm callback, WndProc cũ) — giữ tham chiếu để không bị thu gom
+guard_hits = 0                     # số lần đã chặn (để kiểm tra)
+
+if IS_WIN:
+    _WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t,
+                                  ctypes.c_ssize_t)
+    _UG = ctypes.WinDLL("user32")   # bản riêng cho phần này: make_no_activate đặt kiểu khác cho SetWindowLongPtrW
+    _UG.CallWindowProcW.restype = ctypes.c_ssize_t
+    _UG.CallWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t,
+                                    ctypes.c_ssize_t]
+    _SETWLP = getattr(_UG, "SetWindowLongPtrW", None) or _UG.SetWindowLongW
+    _SETWLP.restype = ctypes.c_void_p
+    _SETWLP.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+
+
+def block_keyboard_sysmenu(tk_window) -> bool:
+    """Không cho menu hệ thống (Khôi phục / Di chuyển / … / Đóng) bật lên từ BÀN PHÍM trên cửa sổ này.
+
+    Một số bộ gõ tiếng Việt gửi kèm phím Alt (hoặc Alt+Space) khi gõ chữ — Windows hiểu là "mở menu hệ thống",
+    menu bật ra giữa lúc đang gõ, gõ tiếp chữ "c" là trúng mục Đóng và app tắt. Chặn lệnh SC_KEYMENU ở đây;
+    bấm chuột vào biểu tượng / chuột phải thanh tiêu đề vẫn mở menu bình thường."""
+    if not IS_WIN:
+        return False
+    hwnd = _hwnd_of(tk_window)
+    if not hwnd:
+        return False
+    if hwnd in _guards:
+        return True
+    holder: dict = {}
+
+    def proc(h, msg, wp, lp):
+        global guard_hits
+        try:
+            if msg == _WM_SYSCOMMAND and (wp & 0xFFF0) == _SC_KEYMENU:
+                guard_hits += 1
+                return 0
+            return _UG.CallWindowProcW(holder["old"], h, msg, wp, lp)
+        except Exception:  # noqa: BLE001 — không bao giờ để lỗi Python lọt vào vòng thông điệp của Windows
+            return 0
+
+    cb = _WNDPROC(proc)
+    holder["old"] = _SETWLP(ctypes.c_void_p(hwnd), -4, ctypes.cast(cb, ctypes.c_void_p))   # GWLP_WNDPROC
+    if not holder["old"]:
+        return False
+    _guards[hwnd] = (cb, holder["old"])
+    return True

@@ -51,8 +51,12 @@ class CompanionMixin:
         """Mỗi 5 giây: ghi cửa sổ đang dùng, cập nhật chỉ số, xem có nên nhắc / hỏi thăm gì không."""
         try:
             self._companion_step()
+            self._comp_err = ""
         except Exception as e:  # noqa: BLE001 — không để lỗi phần đồng hành làm hỏng app
-            self.log(f"⚠ Đồng hành: {e}")
+            msg = f"{e.__class__.__name__}: {e}"
+            if msg != getattr(self, "_comp_err", ""):   # cùng một lỗi thì chỉ ghi một lần, không lặp mỗi 5 giây
+                self._comp_err = msg
+                self.log(f"⚠ Đồng hành: {msg}")
         finally:
             self.root.after(5000, self._companion_tick)
 
