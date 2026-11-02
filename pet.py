@@ -388,11 +388,24 @@ class DesktopPet:
         if st is not None:
             from stats import FOODS
             feed = tk.Menu(m, tearoff=0)
+            farm = getattr(app, "farm", None)
+            if farm is not None and farm.dishes:
+                import games
+                for did, n in farm.dishes.items():
+                    feed.add_command(label=f"{games.RECIPES[did][0]} ×{n} (nhà trồng)",
+                                     command=lambda d=did: app._feed_dish(d))
+                feed.add_separator()
             for fid, (name, *_rest) in FOODS.items():
                 feed.add_command(label=name, command=lambda f=fid: app._feed(f))
             m.add_cascade(label="Cho ăn", menu=feed)
             m.add_command(label="Xoa đầu", command=app._pat)
             m.add_command(label="Chơi cùng", command=app._play)
+            if hasattr(app, "_open_farm"):
+                play = tk.Menu(m, tearoff=0)
+                for label, cmd in (("Nông trại", app._open_farm), ("Tâng bóng", app._open_ball),
+                                   ("Oẳn tù tì", app._open_rps), ("Cờ ca-rô", app._open_caro)):
+                    play.add_command(label=label, command=cmd)
+                m.add_cascade(label="Mini game", menu=play)
             if app.focus.active:
                 m.add_command(label="Dừng tập trung", command=app._focus_stop)
             else:

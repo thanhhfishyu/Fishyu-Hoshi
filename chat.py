@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import threading
 
 from config import config_dir
 from llm import LLMError, extract_json
@@ -20,6 +21,7 @@ def chat_path() -> str:
 class ChatStore:
     def __init__(self, path: str | None = None):
         self.path = path or chat_path()
+        self.lock = threading.RLock()      # nén trí nhớ chạy ở luồng khác cũng sửa danh sách này
         self.messages: list[dict] = []
         try:
             with open(self.path, "r", encoding="utf-8") as f:
@@ -34,20 +36,23 @@ class ChatStore:
             msg["task"] = task
         if image:
             msg["image"] = True
-        self.messages.append(msg)
-        self.messages = self.messages[-MAX_SAVED:]
-        self.save()
+        with self.lock:
+            self.messages.append(msg)
+            self.messages = self.messages[-MAX_SAVED:]
+            self.save()
         return msg
 
     def save(self) -> None:
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.messages, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        with self.lock:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.messages, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.path)
 
     def clear(self) -> None:
-        self.messages = []
-        self.save()
+        with self.lock:
+            self.messages = []
+            self.save()
 
     def transcript(self, user_name: str, assistant_name: str, limit: int = CONTEXT) -> str:
         who = {"user": user_name or "User", "assistant": assistant_name or "Fishyu"}
@@ -67,10 +72,11 @@ class ChatStore:
 MOODS = {"happy", "think", "sad", "talk", "wave", "ask", "work", "idle"}
 
 
-def build_request(store: ChatStore, cfg, tasks_summary: str, memory: str = "", status: str = "") -> tuple[str, str]:
+def build_request(store: ChatStore, cfg, tasks_summary: str, memory: str = "", status: str = "",
+                  journal: str = "") -> tuple[str, str]:
     """(system, user_text) cho lượt trả lời tiếp theo. Tin cuối trong store là của người dùng."""
     now = dt.datetime.now().strftime("%A %d/%m/%Y %H:%M")
-    system = chat_prompt(cfg, tasks_summary, now, memory, status)
+    system = chat_prompt(cfg, tasks_summary, now, memory, status, journal)
     history = store.transcript(cfg.user_name, cfg.assistant_name)
     user_text = ("Conversation so far (oldest first). Reply to the LAST message from the user.\n\n"
                  + history)

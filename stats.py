@@ -29,7 +29,8 @@ FOODS = {
     "banh_ngot": ("Bánh ngọt", 18, 9, 2),
 }
 RELATIONS = [(0, "Mới quen"), (20, "Người quen"), (40, "Bạn bè"), (65, "Bạn thân"), (85, "Tri kỷ")]
-DAILY_CAPS = {"pat": 5.0, "feed": 4.0, "chat": 3.0, "focus": 4.0, "play": 3.0}   # thân thiết tối đa / ngày
+DAILY_CAPS = {"pat": 5.0, "feed": 4.0, "chat": 3.0, "focus": 4.0, "play": 3.0, "game": 4.0,
+              "farm": 3.0}   # thân thiết tối đa / ngày
 
 
 def _plain(s: str) -> str:
@@ -179,6 +180,33 @@ class Stats:
         if self.values["fullness"] >= 90:
             return True, "Ngon quá… no rồi nè, cảm ơn nha!"
         return True, f"Cảm ơn nha, {name.lower()} ngon lắm!"
+
+    def feed_dish(self, name: str, full: float, mood: float, energy: float, likes: str = "") -> tuple[bool, str]:
+        """Cho ăn món nhà trồng (nấu từ nông trại): no và vui hơn đồ mua sẵn, thêm thân thiết."""
+        if self.values["fullness"] >= 95:
+            self.change(mood=-1)
+            return False, "No căng bụng rồi, để dành món này lát ăn nha!"
+        fav = bool(name) and any(w in _plain(likes) for w in _plain(name).split() if len(w) > 2)
+        self.change(fullness=full, mood=mood * (1.4 if fav else 1), energy=energy)
+        self._bond("feed", 1.0)
+        self._bond("farm", 1.0)
+        self._count("feeds")
+        self._count("homemade")
+        self.save()
+        return True, (f"{name} do bạn tự trồng á? Ngon nhất trần đời luôn!" if fav else
+                      f"{name} nhà trồng ngon ghê, cảm ơn bạn nha!")
+
+    def on_game(self, game: str, outcome: str, score: int = 0) -> None:
+        """outcome: "win" (bạn thắng) | "lose" | "draw" | "play" (game không thắng thua, vd tâng bóng)."""
+        self.change(mood=7 if outcome in ("win", "draw", "play") else 5, energy=-3)
+        self._bond("game", 1.0 if outcome in ("win", "play") and score >= 0 else 0.7)
+        self._count("games")
+        self._count(f"game_{game}")
+        if game == "ball":
+            d = self._day()
+            d["ball_best"] = max(d.get("ball_best", 0), score)
+            self.meta["ball_best"] = max(self.meta.get("ball_best", 0), score)
+        self.save()
 
     def pat(self) -> None:
         self.change(mood=3)

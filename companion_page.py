@@ -90,6 +90,14 @@ class CompanionMixin:
         self.activity.returned_after = 0.0
         for n in self.companion.tick(ctx):
             self._deliver(n)
+        farm = getattr(self, "farm", None)
+        if farm is not None:
+            ready = farm.ready_count(now)
+            if ready > farm.notified_ready and cfg.companion_enabled and not self.companion.quiet(ctx) \
+                    and self.focus.phase == "idle" and self.pet.visible:
+                self.pet.react("happy", 2.5)
+                self.pet.say(f"Ruộng có {ready} ô chín rồi nè! Vào Nông trại thu hoạch nha.", 6.0)
+            farm.notified_ready = ready
         if not self._checkin_busy and self.companion.checkin_due(ctx):
             self._start_checkin()
         if self.page == "companion":
@@ -263,6 +271,13 @@ class CompanionMixin:
     def _feed_menu(self, widget=None, x=None, y=None):
         m = tk.Menu(self.root, tearoff=0)
         likes = self.cfg.assistant_likes or ""
+        farm = getattr(self, "farm", None)
+        if farm is not None and farm.dishes:
+            import games
+            for did, n in farm.dishes.items():
+                m.add_command(label=f"{games.RECIPES[did][0]} ×{n}  (nhà trồng)",
+                              command=lambda did=did: self._feed_dish(did))
+            m.add_separator()
         for fid, (name, full, _mood, _en) in FOODS.items():
             fav = "  ♥" if self.stats.favorite(fid, likes) else ""
             m.add_command(label=f"{name}{fav}", command=lambda f=fid: self._feed(f))
@@ -431,9 +446,26 @@ class CompanionMixin:
         note.pack(anchor="w", pady=(4, 0))
         wrap(note, fc, 36)
 
+        # ---- góc vui chơi
+        gc = card(body, th)
+        gc.outer.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
+        ttk.Label(gc, text="Góc vui chơi", style="CardH2.TLabel").pack(anchor="w")
+        ttk.Label(gc, text=f"Chơi với {name} để thân thiết hơn; trồng rau nấu món ngon cho {name} ăn.",
+                  style="CardMuted.TLabel", wraplength=360, justify="left").pack(anchor="w", pady=(2, 8))
+        grid = ttk.Frame(gc, style="Card.TFrame")
+        grid.pack(fill="x")
+        for i, (label, cmd) in enumerate((("Nông trại", self._open_farm), ("Tâng bóng", self._open_ball),
+                                          ("Oẳn tù tì", self._open_rps), ("Cờ ca-rô", self._open_caro))):
+            grid.columnconfigure(i % 2, weight=1)
+            ttk.Button(grid, text=label, style="Accent.TButton" if i == 0 else "TButton", command=cmd
+                       ).grid(row=i // 2, column=i % 2, sticky="ew", padx=(0 if i % 2 == 0 else 6, 0), pady=3)
+        W["farm"] = ttk.Label(gc, text="", style="CardMuted.TLabel", wraplength=360, justify="left")
+        W["farm"].pack(anchor="w", pady=(8, 0))
+        wrap(W["farm"], gc, 36)
+
         # ---- hôm nay bạn làm gì
         ac = card(body, th)
-        ac.outer.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
+        ac.outer.grid(row=1, column=1, rowspan=2, sticky="nsew", padx=(8, 0), pady=(0, 12))
         head = ttk.Frame(ac, style="Card.TFrame")
         head.pack(fill="x")
         ttk.Button(head, text="Xoá dữ liệu", style="Ghost.TButton", command=self._clear_activity).pack(side="right")
@@ -446,7 +478,7 @@ class CompanionMixin:
 
         # ---- nhắc nhở & hỏi thăm
         rc = card(body, th)
-        rc.outer.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
+        rc.outer.grid(row=2, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
         rc.columnconfigure(1, weight=1)
         ttk.Label(rc, text="Nhắc nhở & hỏi thăm", style="CardH2.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
         self._check(rc, 1, "Bật người bạn đồng hành", "companion_enabled")
@@ -531,7 +563,19 @@ class CompanionMixin:
         W["relation"].configure(text=f"{self.stats.relation()} · {len(self.stats.days)} ngày bên nhau · "
                                      f"đang {self.stats.mood_word()}")
         W["today"].configure(text=f"Hôm nay: xoa đầu {int(td.get('pats', 0))} · cho ăn {int(td.get('feeds', 0))} · "
-                                  f"trò chuyện {int(td.get('chats', 0))} · việc xong {int(td.get('tasks_done', 0))}")
+                                  f"chơi {int(td.get('games', 0))} · trò chuyện {int(td.get('chats', 0))} · "
+                                  f"việc xong {int(td.get('tasks_done', 0))}")
+        if W.get("farm") is not None and hasattr(self, "farm"):
+            fm = self.farm
+            growing = sum(1 for p in fm.plots if p)
+            dishes = sum(fm.dishes.values())
+            parts = [f"Ruộng: {fm.ready_count()} ô chín / {growing} ô đang trồng"]
+            if dishes:
+                parts.append(f"{dishes} món nhà trồng đang chờ")
+            best = self.stats.meta.get("ball_best", 0)
+            if best:
+                parts.append(f"kỷ lục tâng bóng {best}")
+            W["farm"].configure(text=" · ".join(parts))
         if stats and not full:
             return
         # hoạt động hôm nay

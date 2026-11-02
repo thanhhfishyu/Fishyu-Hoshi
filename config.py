@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.4.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -87,6 +87,7 @@ class Config:
     assistant_bio: str = ""             # tiểu sử / chi tiết khác
     user_about: str = ""                # bạn tự giới thiệu về mình
     memory_enabled: bool = True         # cho trợ lý tự ghi nhớ điều về bạn qua trò chuyện
+    memory_compact: bool = True         # 2.4: mỗi 7 ngày nén trò chuyện cũ thành nhật ký ký ức, gộp trí nhớ trùng
 
     # ---- 2.1: làm việc với ứng dụng khác, bảng theo dõi, giao diện
     allow_apps: bool = True             # Việc chung: cho mở / chuyển ứng dụng
