@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import re
+import threading
 
 from config import config_dir
 
@@ -27,6 +28,7 @@ def _key(text: str) -> str:
 class MemoryStore:
     def __init__(self, path: str | None = None):
         self.path = path or memory_path()
+        self.lock = threading.RLock()
         self.facts: list[dict] = []
         try:
             with open(self.path, "r", encoding="utf-8") as f:
@@ -36,22 +38,24 @@ class MemoryStore:
             self.facts = []
 
     def save(self) -> None:
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.facts, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        with self.lock:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.facts, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.path)
 
     def add(self, text: str, source: str = "chat") -> bool:
         text = re.sub(r"\s+", " ", str(text or "")).strip()[:200]
         if len(text) < 3 or _SECRET.search(text):
             return False
         k = _key(text)
-        if any(_key(f["text"]) == k for f in self.facts):
-            return False
-        self.facts.append({"text": text, "time": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
-                           "source": source})
-        self.facts = self.facts[-MAX_FACTS:]
-        self.save()
+        with self.lock:
+            if any(_key(f["text"]) == k for f in self.facts):
+                return False
+            self.facts.append({"text": text, "time": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                               "source": source})
+            self.facts = self.facts[-MAX_FACTS:]
+            self.save()
         return True
 
     def add_many(self, items, source: str = "chat") -> list[str]:

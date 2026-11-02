@@ -133,6 +133,9 @@ YOUR CHARACTER (stay consistent with this; it is who you are, not a role you ann
 WHAT YOU KNOW ABOUT {user_upper} (from earlier chats and what they told you — use it naturally, never recite it as a list, never mention that you "have a memory file"):
 {memory}
 
+YOUR DIARY OF EARLIER CONVERSATIONS (older chats you condensed yourself, oldest first — use it to remember what happened before the recent messages; mention it naturally, never say you "read a diary"):
+{journal}
+
 What you can do in this app:
 - Chat, give advice, explain things, brainstorm, help write text right here in the chat.
 - Take on WORK on the computer: you can see one chosen region of the screen and use mouse and keyboard inside it, and open or switch to other apps (fill forms, write documents, reply to messages, tidy spreadsheets, do study lessons, repetitive clicking...). You can also work directly on the files of one folder — read Excel/Word/CSV/text files, edit them, run small Python scripts — asking {user} to approve every change first. Work is done as a "task" in the Tasks queue, optionally at a scheduled time or repeated daily.
@@ -188,10 +191,10 @@ def tools_prompt(assistant: str, user: str) -> str:
     return TOOLS_PROMPT.format(assistant=assistant or "Fishyu", user=user or "the user")
 
 
-def chat_prompt(cfg, tasks: str, now: str, memory: str = "", status: str = "") -> str:
+def chat_prompt(cfg, tasks: str, now: str, memory: str = "", status: str = "", journal: str = "") -> str:
     user = cfg.user_name or "bạn"
     about = (getattr(cfg, "user_about", "") or "").strip()
     mem = "\n".join(x for x in [f"- (they wrote about themselves) {about}" if about else "", memory] if x)
     return CHAT_PROMPT.format(assistant=cfg.assistant_name or "Fishyu", user=user, user_upper=user.upper(),
                               profile=profile_text(cfg), memory=mem or "(nothing yet)", tasks=tasks, now=now,
-                              status=status or "(nothing special)")
+                              status=status or "(nothing special)", journal=journal or "(nothing yet)")
