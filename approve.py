@@ -101,6 +101,8 @@ class ApprovalDialog:
         t.configure(state="disabled")
 
         win.bind("<Escape>", lambda _e: self.hide())
+        if hasattr(app, "_guard_keys"):
+            app._guard_keys(win)
         self.show()
 
     # ---------------------------------------------------------------- nội dung

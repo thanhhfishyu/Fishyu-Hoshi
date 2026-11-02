@@ -99,8 +99,14 @@ def match_score(win: Window, name: str) -> int:
 
 # --------------------------------------------------------------------------- Windows API
 if IS_WIN:
-    _u = ctypes.windll.user32
-    _k = ctypes.windll.kernel32
+    # bản riêng (không dùng ctypes.windll.user32 chung): argtypes đặt ở đây không ảnh hưởng module khác
+    _u = ctypes.WinDLL("user32", use_last_error=True)
+    _k = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k.OpenProcess.restype = ctypes.c_void_p
+    _k.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_bool, ctypes.c_ulong]
+    _k.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p,
+                                              ctypes.POINTER(ctypes.c_ulong)]
+    _k.CloseHandle.argtypes = [ctypes.c_void_p]
     _WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
     class _RECT(ctypes.Structure):
