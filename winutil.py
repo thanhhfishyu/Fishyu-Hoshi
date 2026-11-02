@@ -75,8 +75,13 @@ class _MOUSEINPUT(ctypes.Structure):
                 ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
 
 
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
+
+
 class _INPUTUNION(ctypes.Union):
-    _fields_ = [("mi", _MOUSEINPUT)]
+    _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT)]
 
 
 class _INPUT(ctypes.Structure):
@@ -446,3 +451,72 @@ def block_keyboard_sysmenu(tk_window) -> bool:
         return False
     _guards[hwnd] = (cb, holder["old"])
     return True
+
+
+# --------------------------------------------------------------------------- gõ chữ (kể cả tiếng Việt có dấu)
+_KEYEVENTF_KEYUP, _KEYEVENTF_UNICODE = 0x0002, 0x0004
+
+
+def send_unicode_text(text: str) -> int:
+    """Gõ chữ bằng sự kiện Unicode (VK_PACKET) cho MỌI ký tự — kể cả chữ không dấu.
+
+    Nếu gõ chữ không dấu bằng phím thật thì bộ gõ tiếng Việt đang bật (Vietnamese Telex của Windows, Unikey…) sẽ
+    biến đổi chúng ("aa" → "â", "s" → dấu sắc) và giữ lại trong ô soạn, còn chữ có dấu gửi bằng Unicode lại chen
+    ngang → câu bị nát ("Cho bn" + "àạ…" dồn cuối). Gửi toàn bộ bằng Unicode thì bộ gõ không can thiệp."""
+    if not IS_WIN or not text:
+        return 0
+    data = text.encode("utf-16-le")
+    units = [int.from_bytes(data[i:i + 2], "little") for i in range(0, len(data), 2)]
+    arr = (_INPUT * (len(units) * 2))()
+    for i, cu in enumerate(units):
+        arr[2 * i] = _INPUT(type=1, u=_INPUTUNION(ki=_KEYBDINPUT(0, cu, _KEYEVENTF_UNICODE, 0, 0)))
+        arr[2 * i + 1] = _INPUT(type=1, u=_INPUTUNION(
+            ki=_KEYBDINPUT(0, cu, _KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP, 0, 0)))
+    return int(_U.SendInput(len(arr), arr, ctypes.sizeof(_INPUT)))
+
+
+_WM_IME_CONTROL, _IMC_GETOPENSTATUS, _IMC_SETOPENSTATUS = 0x0283, 0x0005, 0x0006
+if IS_WIN:
+    try:
+        _IMM = ctypes.WinDLL("imm32")
+        _IMM.ImmGetDefaultIMEWnd.restype = ctypes.c_void_p
+        _IMM.ImmGetDefaultIMEWnd.argtypes = [ctypes.c_void_p]
+    except OSError:
+        _IMM = None
+    _UM = ctypes.WinDLL("user32")       # bản riêng cho SendMessageTimeoutW
+    _UM.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    _UM.SendMessageTimeoutW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t,
+                                        ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_size_t)]
+
+
+def _ime_msg(hwnd: int, cmd: int, value: int = 0) -> int | None:
+    if not IS_WIN or not hwnd or _IMM is None:
+        return None
+    ime = _IMM.ImmGetDefaultIMEWnd(ctypes.c_void_p(hwnd))
+    if not ime:
+        return None
+    res = ctypes.c_size_t(0)
+    ok = _UM.SendMessageTimeoutW(ime, _WM_IME_CONTROL, cmd, value, 0x0002, 300, ctypes.byref(res))  # ABORTIFHUNG
+    return int(res.value) if ok else None
+
+
+def ime_pause(hwnd: int | None = None) -> tuple[int, bool]:
+    """Tạm tắt bộ gõ (IME) của cửa sổ đang nhận phím trong lúc trợ lý gõ. Trả về để ime_resume bật lại."""
+    hwnd = hwnd or foreground_hwnd()
+    try:
+        was_open = _ime_msg(hwnd, _IMC_GETOPENSTATUS)
+        if was_open:
+            _ime_msg(hwnd, _IMC_SETOPENSTATUS, 0)
+            return hwnd, True
+    except Exception:  # noqa: BLE001
+        pass
+    return hwnd, False
+
+
+def ime_resume(state: tuple[int, bool]) -> None:
+    hwnd, was_open = state
+    if was_open:
+        try:
+            _ime_msg(hwnd, _IMC_SETOPENSTATUS, 1)
+        except Exception:  # noqa: BLE001
+            pass

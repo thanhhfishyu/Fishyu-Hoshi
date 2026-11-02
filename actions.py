@@ -200,23 +200,31 @@ class Executor:
                 self.kb.release(m)
 
     def type_text(self, text: str):
-        """Gõ từng ký tự với nhịp tự nhiên (hỗ trợ tiếng Việt có dấu qua Unicode)."""
+        """Gõ từng ký tự với nhịp tự nhiên. Trên Windows mọi ký tự đi bằng sự kiện Unicode và bộ gõ tiếng Việt
+        (Telex của Windows, Unikey…) được tạm tắt trong lúc gõ, nên chữ có dấu ra đúng thứ tự, không bị biến đổi."""
         self._ensure_focus()
         text = text.replace("\r\n", "\n")
         delays = char_delays(text, *self.wpm, rng=self.rng)
         cx, cy = self.focus_target()
-        for i, (ch, d) in enumerate(zip(text, delays)):
-            self._sleep(d)
-            if i % 8 == 0 and not winutil.foreground_is_window_at(cx, cy):
-                raise OutOfRegion("Cửa sổ mất focus giữa chừng — dừng gõ")
-            if ch == "\n":
-                self.kb.press(self.Key.enter)
-                self.kb.release(self.Key.enter)
-            elif ch == "\t":
-                self.kb.press(self.Key.tab)
-                self.kb.release(self.Key.tab)
-            else:
-                self.kb.type(ch)
+        ime = winutil.ime_pause() if winutil.IS_WIN else None
+        try:
+            for i, (ch, d) in enumerate(zip(text, delays)):
+                self._sleep(d)
+                if i % 8 == 0 and not winutil.foreground_is_window_at(cx, cy):
+                    raise OutOfRegion("Cửa sổ mất focus giữa chừng — dừng gõ")
+                if ch == "\n":
+                    self.kb.press(self.Key.enter)
+                    self.kb.release(self.Key.enter)
+                elif ch == "\t":
+                    self.kb.press(self.Key.tab)
+                    self.kb.release(self.Key.tab)
+                elif winutil.IS_WIN:
+                    winutil.send_unicode_text(ch)
+                else:
+                    self.kb.type(ch)
+        finally:
+            if ime is not None:
+                winutil.ime_resume(ime)
 
     def run(self, action: dict) -> str:
         """Thực hiện 1 action do model trả về. Trả về mô tả ngắn để ghi log."""

@@ -1695,8 +1695,11 @@ class App(LookMixin, CompanionMixin, VoiceMixin):
         elif status == "done" and task and task.mode == "general":
             self.chat.add("assistant", f"Xong việc \"{title}\" rồi nhé! {reason[:500]}")
             self._render_chat()
-        if status in ("failed",) and "hạn mức" in reason:
-            self.queue_running = False
+        if status == "failed" and (getattr(ag, "fatal", False) or "hạn mức" in reason):
+            self.queue_running = False   # việc sau cũng sẽ lỗi y vậy: tạm dừng hàng đợi, chỉ chỗ cần sửa
+            self.notifier.notify("error", "Cần kiểm tra Kết nối AI", reason[:300], key="ai-config", timeout=None,
+                                 actions=[("Mở Kết nối AI", lambda: (self._bring_to_front(), self.show_page("api")))],
+                                 force=True)
         if not (self.queue_running and self.tasks.next_due()):
             self.root.deiconify()
             if status != "done" or not self.queue_running:
