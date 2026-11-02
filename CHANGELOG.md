@@ -1,5 +1,32 @@
 # Nhật ký thay đổi
 
+## 2.4.0
+
+### Mới
+- **Nén trí nhớ** — trò chuyện lâu ngày không làm AI chậm và nặng thêm nữa:
+  - Mỗi 7 ngày (hoặc sớm hơn khi trò chuyện quá dài), tin nhắn cũ — ngoài khoảng 40 tin gần nhất — được tóm theo
+    từng tuần thành **nhật ký ký ức**, chỉ giữ ý chính: bạn nhờ gì, kết quả ra sao, hẹn gì, chuyện đáng nhớ
+    (ví dụ "05/10: Thanh nhờ mở nhạc chill lúc làm báo cáo"). Trợ lý đọc nhật ký này khi trò chuyện nên vẫn nhớ
+    chuyện cũ. Điều đáng nhớ lâu dài được thêm vào trí nhớ.
+  - Trí nhớ về bạn quá dài thì gộp ý trùng, giữ ý mới nhất, bỏ ý vụn vặt; điều bạn **tự ghi** được giữ nguyên;
+    có bản dự phòng `memory.bak.json`.
+  - Nhật ký dài thì các tuần cũ được gộp thành tóm tắt theo tháng.
+  - Tin nhắn gốc chuyển sang thư mục `chat_archive` (vẫn trên máy). `log.txt` lớn quá 1 MB thì chuyển sang
+    `log.old.txt`.
+  - Cài đặt → Về bạn: bật / tắt tự nén, nút **Nén ngay**, **Xem nhật ký ký ức**.
+- **Mini game** (trang Đồng hành → Góc vui chơi, hoặc chuột phải vào nhân vật → Mini game):
+  - **Nông trại**: 6 ô đất, 6 loại cây (rau cải, cà chua, lúa, lá trà, dâu tây, cà phê), tưới nước cho lớn nhanh
+    hơn, cây lớn cả lúc tắt app; thu hoạch vào kho, vào **bếp** nấu 6 món "nhà trồng" (cơm tấm, phở, trà sữa,
+    sinh tố dâu…) — cho nhân vật ăn no và vui hơn đồ có sẵn, tăng thân thiết. Ruộng chín thì nhân vật nhắc.
+  - **Tâng bóng**: nhân vật đỡ bóng bằng đầu theo chuột, bóng nhanh dần, có kỷ lục.
+  - **Oẳn tù tì**: ai thắng 3 ván trước; nhân vật thỉnh thoảng "đoán ý" bạn.
+  - **Cờ ca-rô**: bàn 12×12, 5 quân liền là thắng; 3 mức Dễ / Vừa / Khó, hai bên luân phiên đi trước.
+  - Chơi xong (thắng hay thua) đều tăng thân thiết và tâm trạng (có giới hạn mỗi ngày), nhân vật phản ứng theo
+    kết quả.
+
+### Giữ nguyên
+- Cho ăn đồ có sẵn, xoa đầu, chơi cùng, trò chuyện, giao việc… hoạt động như cũ.
+
 ## 2.3.1
 
 ### Sửa lỗi

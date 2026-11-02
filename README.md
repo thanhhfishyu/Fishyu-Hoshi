@@ -4,6 +4,14 @@ Fishyu (trước đây là **AutoStudy**) là một app Windows dùng AI để *
 một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật) hoặc **thẳng trên file** trong một thư mục — và là
 **người bạn đồng hành** luôn ở cạnh: để ý bạn làm việc bao lâu, nhắc nghỉ, hỏi thăm, cùng bạn tập trung.
 
+**Mới ở bản 2.4**
+- **Nén trí nhớ** — trò chuyện lâu ngày được tóm thành *nhật ký ký ức* (mỗi 7 ngày, chỉ giữ ý chính), trí nhớ trùng
+  lặp được gộp lại: AI vẫn nhớ chuyện cũ mà nhẹ và nhanh hơn. Xem / nén ngay trong Cài đặt → Về bạn.
+- **Mini game** — Nông trại (trồng rau, nấu món cho nhân vật ăn), Tâng bóng, Oẳn tù tì, Cờ ca-rô 1 đấu 1. Chơi để
+  tăng thân thiết.
+
+![Mini game: nông trại, cờ ca-rô, oẳn tù tì](docs/mini-game.png)
+
 **Mới ở bản 2.3**
 - **Làm với file** — như Codex / Claude Code nhưng cho việc văn phòng: trợ lý đọc thẳng Excel (cả công thức), Word,
   CSV, văn bản; sửa file và chạy đoạn Python để tổng hợp, tính toán, đổi định dạng… **Mỗi thay đổi đều hỏi bạn
@@ -184,7 +192,9 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 
 Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để bản 2.x đọc lại được cấu hình của bản 1.x):
 `config.json` (cấu hình, kể cả API key dạng chữ thường), `tasks.json` (công việc), `chat.json` (trò chuyện),
-`memory.json` (những gì trợ lý nhớ về bạn), `skins\` (gói nhân vật đã cài), `log.txt` (nhật ký),
+`memory.json` (những gì trợ lý nhớ về bạn; `memory.bak.json` là bản trước lần gộp gần nhất), `journal.json`
+(nhật ký ký ức), `chat_archive\` (tin nhắn gốc đã nén), `farm.json` (nông trại), `skins\` (gói nhân vật đã cài),
+`log.txt` (nhật ký; bản cũ ở `log.old.txt`),
 `companion.json` (chỉ số nhân vật, số lượt tập trung), `activity.json` (thời gian dùng từng chương trình / cửa sổ,
 giữ 14 ngày), `backups\` (bản sao lưu của chế độ Làm với file), `scripts\` (các đoạn code đã chạy, giữ 60 đoạn gần
 nhất), `voice\` (âm thanh tạm).
@@ -222,6 +232,8 @@ python app.py
 | `uia.py` | Đọc cấu trúc giao diện (UI Automation) và bấm / điền theo phần tử |
 | `companion.py` / `companion_page.py` / `stats.py` / `focus.py` / `activity.py` | Đồng hành: quy tắc nhắc nhở & hỏi thăm, trang Đồng hành, chỉ số nhân vật, Pomodoro, ghi thời gian dùng máy |
 | `voice.py` / `voice_ui.py` | Đọc to (Edge TTS / SAPI), ghi âm và chuyển giọng nói thành chữ |
+| `journal.py` / `journal_ui.py` | Nén trí nhớ: tóm trò chuyện cũ thành nhật ký ký ức, gộp trí nhớ, xoay vòng log |
+| `games.py` / `games_ui.py` | Mini game: nông trại & bếp, tâng bóng, oẳn tù tì, cờ ca-rô |
 | `prompts.py` | Lời nhắc hệ thống cho từng chế độ |
 | `tasks.py` / `chat.py` / `memory.py` | Hàng đợi công việc (hẹn giờ, lặp lại), lịch sử trò chuyện, trí nhớ về người dùng |
 | `apps.py` | Liệt kê / tìm / mở / chuyển cửa sổ ứng dụng, đưa cửa sổ vào vùng |
