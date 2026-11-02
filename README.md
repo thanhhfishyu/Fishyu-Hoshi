@@ -92,7 +92,8 @@ Bản 1.x (AutoStudy) vẫn được giữ nguyên ở nhánh [`v1`](../../tree/
 2. **Cài đặt → Người bạn của bạn**: điền tên bạn, đặt tên và tính cách cho trợ lý nếu muốn.
 3. **Chọn vùng làm việc mặc định** (mục Công việc hoặc Tự học): kéo một khung bao cửa sổ cần làm. AI chỉ thấy và
    chỉ click được bên trong khung này. Mỗi việc có thể dùng vùng riêng, hoặc toàn màn hình chính khi thật cần.
-4. Tắt **Unikey/EVKey** (chuyển sang E) — nếu không, bộ gõ sẽ biến đổi chữ app gõ ra.
+4. Không cần tắt bộ gõ tiếng Việt: khi trợ lý gõ, app gửi từng ký tự dạng Unicode và tạm tắt bộ gõ (Telex của
+   Windows). Riêng Unikey / EVKey ở chế độ bắt phím đặc biệt, nếu thấy chữ vẫn sai thì chuyển sang E khi giao việc.
 5. Giao việc ở mục **Công việc**, nhờ trong **Trò chuyện**, hoặc bấm **Bắt đầu tự học**. Dừng bất cứ lúc nào bằng
    **F8** hoặc nút *Dừng* (F8 cũng tạm dừng hàng đợi).
 
