@@ -1,5 +1,29 @@
 # Nhật ký thay đổi
 
+## 2.5.0
+
+### Mới
+- **Nghe âm thanh máy tính phát ra** cho việc cần nghe — bài nghe tiếng Anh, video bài giảng, tin nhắn thoại, chính
+  tả… ở cả Việc chung và Tự học:
+  - Trợ lý dùng thao tác mới `listen`: app bắt đầu ghi **trước**, rồi mới bấm nút phát (không hụt câu đầu), nghe tới
+    khi âm thanh dừng vài giây hoặc hết thời gian tối đa, chuyển thành chữ rồi đưa bản chép lời cho trợ lý làm tiếp.
+  - Chỉ ghi tiếng **loa / tai nghe** (WASAPI loopback của Windows) — **không bật micro**. Không cần cài thêm gì, không
+    cần bật "Stereo Mix".
+  - Bản chép lời giữ đúng ngôn ngữ đang nói (không dịch), tách lượt người nói, ghi chú tiếng động quan trọng.
+  - Không nghe thấy gì sau 10 giây thì báo trợ lý (có thể chưa bấm phát, trình phát đang tắt tiếng…). Bấm Dừng (F8)
+    là thôi nghe ngay.
+  - Trong lúc nghe: giọng đọc của Fishyu tạm dừng, thông báo của app chờ nghe xong mới hiện, bảng theo dõi hiện
+    "♪ Mình đang nghe…".
+- **Nghe file ghi âm** ở chế độ Làm với file: `read_file` trên `.mp3`, `.wav`, `.ogg`, `.flac`, `.aac`… trả về bản
+  chép lời — nhanh hơn phát thật, dùng cho biên bản họp, tóm tắt bài giảng, chép lời tin nhắn thoại.
+- Cài đặt → Khi làm việc: bật / tắt cho trợ lý nghe, thời gian nghe tối đa mỗi lần.
+- Nhà cung cấp kiểu OpenAI không có API Whisper (nhiều proxy bán lại Gemini): âm thanh được gửi thẳng vào model chat
+  đang dùng — áp dụng cả cho nút **● Nói**.
+
+### Giữ nguyên
+- Lời nhắc gốc của chế độ Tự học, Việc chung, Làm với file không đổi — phần hướng dẫn nghe chỉ được thêm vào cuối khi
+  tính năng đang bật. Nút **● Nói** vẫn nhận tiếng Việt như cũ.
+
 ## 2.4.0
 
 ### Mới

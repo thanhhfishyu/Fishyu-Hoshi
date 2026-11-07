@@ -4,6 +4,13 @@ Fishyu (trước đây là **AutoStudy**) là một app Windows dùng AI để *
 một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật) hoặc **thẳng trên file** trong một thư mục — và là
 **người bạn đồng hành** luôn ở cạnh: để ý bạn làm việc bao lâu, nhắc nghỉ, hỏi thăm, cùng bạn tập trung.
 
+**Mới ở bản 2.5**
+- **Nghe được tiếng máy tính phát ra** — bài nghe ("nghe và chọn đáp án"), video, tin nhắn thoại, chính tả: trợ lý
+  bấm phát, nghe tới khi hết (tự dừng khi im lặng vài giây), đọc bản chép lời rồi làm tiếp. Chỉ nghe **loa / tai
+  nghe**, không bật micro; chỉ nghe khi việc cần.
+- **Nghe file ghi âm** — ở chế độ Làm với file, trợ lý đọc thẳng file `.mp3`, `.wav`, `.ogg`, `.flac`… (không cần
+  phát, nhanh hơn nghe thật): ví dụ nghe file họp rồi viết biên bản.
+
 **Mới ở bản 2.4**
 - **Nén trí nhớ** — trò chuyện lâu ngày được tóm thành *nhật ký ký ức* (mỗi 7 ngày, chỉ giữ ý chính), trí nhớ trùng
   lặp được gộp lại: AI vẫn nhớ chuyện cũ mà nhẹ và nhanh hơn. Xem / nén ngay trong Cài đặt → Về bạn.
@@ -131,9 +138,16 @@ Nói rõ **làm gì**, **ở đâu**, **xong thì thế nào là đạt**, và �
 ## Cách hoạt động
 
 Mỗi bước: chụp vùng → gửi ảnh + yêu cầu + nhật ký các bước trước cho AI → AI trả JSON gồm tối đa 6 thao tác
-(`click`, `double_click`, `right_click`, `drag`, `type`, `key`, `scroll`, `wait`, và với Việc chung thêm
+(`click`, `double_click`, `right_click`, `drag`, `type`, `key`, `scroll`, `wait`, `listen`, và với Việc chung thêm
 `open_app` / `switch_app`, `click_element` / `set_text` / `select_element` theo số thứ tự phần tử giao diện) và
 trạng thái → app thực hiện → lặp lại.
+
+**Nghe** (`listen`): app bắt đầu ghi âm thanh đầu ra của Windows (WASAPI loopback), *rồi* mới bấm nút phát AI chỉ
+định để không hụt câu đầu, ghi tới khi âm thanh dừng ~3 giây hoặc hết thời gian tối đa (mặc định 180 giây), chuyển
+thành chữ bằng chính nhà cung cấp AI bạn chọn (Gemini, hoặc Whisper với API kiểu OpenAI; proxy không có Whisper thì
+gửi âm thanh vào model chat), rồi đưa bản chép lời — đúng ngôn ngữ đang nói, không dịch — vào nhật ký bước cho AI.
+Trong lúc nghe, giọng đọc của Fishyu tạm dừng và thông báo của app chờ nghe xong mới hiện để không lẫn vào. Ở Làm
+với file, `read_file` trên file âm thanh trả về bản chép lời (tối đa ~15 MB với Gemini, 25 MB với API kiểu OpenAI).
 
 **Làm với file** không chụp màn hình: mỗi bước AI gọi tối đa 4 công cụ — `list_dir`, `read_file`, `search` (chỉ
 đọc, không cần hỏi) và `write_file`, `edit_file`, `run_python` (thay đổi — luôn chờ bạn bấm *Cho phép*). Kết quả
@@ -185,6 +199,7 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 | Ảnh gửi AI rộng | 1024 nhanh hơn, 1600 đọc chữ nhỏ tốt hơn. |
 | Thông báo nổi | Bật/tắt, thời gian tự ẩn, có báo tiến độ hay không, âm báo, báo khi trợ lý trả lời lúc bạn ở cửa sổ khác. |
 | UI Automation | Việc chung đọc cấu trúc giao diện để bấm / điền chính xác (bật mặc định). |
+| Nghe âm thanh máy phát | Cho trợ lý nghe loa / tai nghe khi việc cần (bật mặc định), nghe tối đa bao nhiêu giây mỗi lần (mặc định 180). |
 | Đồng hành (trang riêng) | Mức AI hỏi thăm, nhắc nghỉ sau bao nhiêu phút, nhắc uống nước / đi ngủ, để ý cửa sổ, cho AI biết tên cửa sổ hay chỉ tên chương trình, thời lượng Pomodoro. |
 | Giọng nói | Đọc to câu trả lời (tắt mặc định), giọng Hoài My / Nam Minh, tốc độ, đọc cả lời nhắc, nói xong gửi luôn, model nghe cho API kiểu OpenAI. |
 
@@ -205,7 +220,10 @@ Phần Đồng hành chỉ ghi **tên cửa sổ và thời gian** (không chụ
 có chữ "mật khẩu / ngân hàng / đăng nhập" không bị ghi tên). Khi trò chuyện / hỏi thăm, AI được biết tóm tắt này —
 tắt ô *Cho AI biết tên cửa sổ* thì AI chỉ biết tên chương trình; tắt hẳn *Để ý cửa sổ* thì không ghi gì. Khi bật
 giọng nói, câu được đọc gửi tới dịch vụ giọng đọc của Microsoft Edge; khi bấm *Nói*, đoạn ghi âm gửi tới nhà cung
-cấp AI bạn chọn để chuyển thành chữ.
+cấp AI bạn chọn để chuyển thành chữ. Khi trợ lý **nghe** (bài nghe, video, file ghi âm), chỉ tiếng máy phát ra
+trong lúc nghe được ghi — không bật micro — và gửi tới nhà cung cấp AI bạn chọn để chuyển thành chữ; bản ghi giữ
+trong bộ nhớ rồi bỏ, không lưu thành file. Mọi tiếng trên máy lúc đó đều lọt vào (cả nhạc, chuông tin nhắn), nên
+đừng mở thứ riêng tư trong lúc trợ lý đang nghe; tắt hẳn ở Cài đặt → Khi làm việc.
 
 ## Lưu ý
 
