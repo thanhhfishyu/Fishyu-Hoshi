@@ -8,6 +8,7 @@ Ba chế độ:
 """
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
@@ -16,10 +17,11 @@ from collections import deque
 import capture
 from actions import ALLOWED_KEYS, GENERAL_KEYS, Executor, OutOfRegion, Stopped
 from llm import LLMError, QuotaError, complete_with_retry, extract_json, make_client
-from prompts import STUDY_PROMPT, general_prompt, tools_prompt
+from prompts import STUDY_PROMPT, TOOLS_AUDIO_NOTE, general_prompt, tools_prompt, with_listening
 
 # giữ tên cũ để mã/bản vá viết cho 1.x vẫn import được
 SYSTEM_PROMPT = STUDY_PROMPT
+AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".webm", ".opus", ".aiff"}
 
 VALID_STATUS = {"working", "next_clicked", "all_done", "blocked"}
 GENERAL_STATUS = {"working", "done", "need_user", "blocked"}
@@ -66,6 +68,7 @@ class Agent(threading.Thread):
         self.fatal = False                         # dừng vì lỗi kết nối AI (key / model / hạn mức)
         self.ex = None
         self.ws = None
+        self.listened = False
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
         self._elements_text = ""
 
@@ -259,7 +262,12 @@ class Agent(threading.Thread):
         if not isinstance(actions, list):
             actions = []
         results = []
+        self.listened = False
         for a in [a for a in actions if isinstance(a, dict)][:6]:
+            if str(a.get("type", "")).strip().lower() == "listen":
+                results.append(self._listen(a))   # nghe là thao tác cuối của lượt
+                self.listened = True              # màn hình đứng yên khi nghe là bình thường
+                break
             try:
                 desc = ex.run(a)
                 results.append("ok: " + desc)
@@ -269,6 +277,69 @@ class Agent(threading.Thread):
                 self.log(f"   ✗ {a.get('type')}: {e}")
             ex._sleep(ex.rng.uniform(*((0.1, 0.25) if cfg.fast_mode else (0.35, 0.8))))
         return results
+
+    def _listening_on(self) -> bool:
+        return bool(getattr(self.cfg, "listen_enabled", True))
+
+    def _system(self, base: str) -> str:
+        """Lời nhắc gốc của chế độ (giữ nguyên) + phần hướng dẫn nghe nếu được bật."""
+        if not self._listening_on():
+            return base
+        return with_listening(base, int(getattr(self.cfg, "listen_max_seconds", 180) or 180))
+
+    def _listen(self, a: dict) -> str:
+        """Ghi tiếng máy đang phát (bấm nút phát nếu có x, y), chuyển thành chữ, trả về cho AI."""
+        import listen
+        import voice
+        if not self._listening_on():
+            return "FAILED listen: listening is turned off in settings — use subtitles or ask the user"
+        cap = int(getattr(self.cfg, "listen_max_seconds", 180) or 180)
+        try:
+            secs = max(3, min(int(float(a.get("seconds") or 90)), cap))
+        except (TypeError, ValueError):
+            secs = min(90, cap)
+        play = None
+        if a.get("x") is not None and a.get("y") is not None:
+            try:
+                play = (float(a["x"]), float(a["y"]))
+            except (TypeError, ValueError):
+                play = None
+        clicked = []
+
+        def start():
+            if play:
+                try:
+                    self.ex.click(*play)
+                    clicked.append(True)
+                except (OutOfRegion, ValueError, TypeError) as e:
+                    clicked.append(f"click failed: {e}")
+        self.log(f"   ♪ đang nghe âm thanh máy phát (tối đa {secs}s)…")
+        self._event("listening", f"tối đa {secs} giây")
+        self.input_busy.set()              # thông báo của app chờ nghe xong mới hiện (không lẫn tiếng "ting")
+        try:
+            rec = listen.record(secs, self.stop_event, on_start=start)
+        except listen.ListenError as e:
+            self.log(f"   ✗ listen: {e}")
+            return f"FAILED listen: {e}"
+        finally:
+            self.input_busy.clear()
+        if rec.stopped_by == "stop":
+            raise Stopped()
+        note = f" ({clicked[0]})" if clicked and clicked[0] is not True else ""
+        if not rec.heard:
+            self.log("   ♪ không nghe thấy âm thanh nào")
+            return ("listen: NOTHING was heard in 10 s" + note + ". The audio may not have started (click its play "
+                    "button with x, y), it may be muted inside the player, or it already finished.")
+        try:
+            text = voice.transcribe(self.cfg, rec.wav, timeout=180, filename="listen.wav", task="listen")
+        except Exception as e:  # noqa: BLE001
+            self.log(f"   ✗ không chuyển được âm thanh thành chữ: {e}")
+            return f"FAILED listen: heard {rec.seconds:.0f}s of audio but could not transcribe it: {e}"
+        why = {"silence": "the audio finished", "max": f"reached the {secs}s limit — it may continue"}.get(
+            rec.stopped_by, rec.stopped_by)
+        self.log(f"   ♪ nghe được {rec.seconds:.0f}s: {text[:160]}")
+        self._event("listened", text[:200])
+        return f"listen ({rec.seconds:.0f}s of audio, {why}){note}: TRANSCRIPT: {text[:3500] or '(empty)'}"
 
     # ------------------------------------------------------------------ chế độ Học tập (1.x)
     def _build_user_text(self, changed, history):
@@ -304,7 +375,7 @@ class Agent(threading.Thread):
             user_text = self._build_user_text(changed, list(history))
             t0 = time.time()
             try:
-                data = self._call_model(STUDY_PROMPT, user_text, img)
+                data = self._call_model(self._system(STUDY_PROMPT), user_text, img)
             except QuotaError:
                 raise
             except LLMError as e:
@@ -323,6 +394,8 @@ class Agent(threading.Thread):
             self._event("step", thought, step=self.step, page=self.page)
             self._wait_if_paused()
             results = self._run_actions(data)
+            if self.listened:
+                prev_thumb, unchanged_streak = None, 0
 
             history.append(f"step {self.step} [page {self.page}] status={status}; "
                            f"thought={thought[:160]}; actions={' | '.join(results) or 'none'}")
@@ -395,7 +468,7 @@ class Agent(threading.Thread):
 
     def _loop_general(self, note: str) -> tuple[str, str]:
         cfg = self.cfg
-        system = general_prompt(cfg.assistant_name, cfg.user_name)
+        system = self._system(general_prompt(cfg.assistant_name, cfg.user_name))
         history: deque[str] = deque(maxlen=16)
         if note:
             history.append(note)
@@ -445,9 +518,9 @@ class Agent(threading.Thread):
             self._wait_if_paused()
             results = self._run_actions(data)
             acts = data.get("actions") if isinstance(data.get("actions"), list) else []
-            if any(isinstance(a, dict) and str(a.get("type", "")).lower() in ("open_app", "switch_app")
-                   for a in acts):
-                prev_thumb, unchanged_streak = None, 0  # đổi cửa sổ: màn hình mới
+            if self.listened or any(isinstance(a, dict) and str(a.get("type", "")).lower() in
+                                    ("open_app", "switch_app") for a in acts):
+                prev_thumb, unchanged_streak = None, 0  # đổi cửa sổ / vừa nghe: tính lại từ đầu
             history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
                            f"actions={' | '.join(results) or 'none'}")
 
@@ -495,6 +568,8 @@ class Agent(threading.Thread):
             if typ == "list_dir":
                 self.log(f"   ▤ xem thư mục {path}")
                 return f"list_dir {path}:\n" + ws.list_dir(path, a.get("depth") or 2)
+            if typ == "read_file" and os.path.splitext(path)[1].lower() in AUDIO_EXT:
+                return f"read_file {path} (audio):\n" + self._transcribe_file(path)
             if typ == "read_file":
                 self.log(f"   ▤ đọc {path}")
                 return f"read_file {path}:\n" + ws.read_file(path, a.get("start") or 1, a.get("lines") or 300,
@@ -530,6 +605,24 @@ class Agent(threading.Thread):
             self.log(f"   ✗ {typ}: {e}")
             return f"FAILED {typ} {path}: {e.__class__.__name__}: {e}"
 
+    def _transcribe_file(self, path: str) -> str:
+        import filetools
+        import voice
+        full = self.ws.resolve(path)
+        if not os.path.isfile(full):
+            raise filetools.ToolError(f"không có file '{path}'")
+        if not self._listening_on():
+            raise filetools.ToolError("nghe âm thanh đang tắt trong Cài đặt")
+        self.log(f"   ♪ nghe file {path}…")
+        with open(full, "rb") as f:
+            data = f.read()
+        try:
+            text = voice.transcribe(self.cfg, data, timeout=300, filename=full, task="listen")
+        except (voice.VoiceError, LLMError) as e:   # lỗi nghe 1 file không làm hỏng cả việc
+            raise filetools.ToolError(f"không chuyển được thành chữ: {e}") from e
+        self.log(f"   ♪ {path}: {text[:120]}")
+        return "TRANSCRIPT: " + (text[:8000] or "(no speech)")
+
     def _tools_user_text(self, history: list[tuple[str, list[str]]], listing: str) -> str:
         t = self.task
         lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip(),
@@ -558,7 +651,7 @@ class Agent(threading.Thread):
 
     def _loop_tools(self, note: str) -> tuple[str, str]:
         cfg = self.cfg
-        system = tools_prompt(cfg.assistant_name, cfg.user_name)
+        system = tools_prompt(cfg.assistant_name, cfg.user_name) + (TOOLS_AUDIO_NOTE if self._listening_on() else "")
         history: list[tuple[str, list[str]]] = []
         if note:
             history.append((note, []))

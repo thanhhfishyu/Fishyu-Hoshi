@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
 APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -100,6 +100,8 @@ class Config:
     last_update_check: str = ""
     shortcut_offered: bool = False
     use_uia: bool = True                # Việc chung: đọc cấu trúc giao diện (UI Automation) để bấm chính xác
+    listen_enabled: bool = True         # 2.5: được nghe âm thanh máy phát (bài nghe, video, tin nhắn thoại) khi việc cần
+    listen_max_seconds: int = 180       # nghe tối đa mỗi lần (giây)
 
     # ---- 2.2: nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không
