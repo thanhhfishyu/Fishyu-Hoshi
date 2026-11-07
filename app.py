@@ -79,13 +79,14 @@ NUMERIC = {
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
     "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
     "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60), "voice_rate": (int, -50, 50),
+    "listen_max_seconds": (int, 10, 600),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
          "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
          "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
-         "voice_autosend", "memory_compact"]
+         "voice_autosend", "memory_compact", "listen_enabled"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
@@ -1087,6 +1088,9 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._check(act, 9, "Vẽ lưới toạ độ lên ảnh (giúp model yếu click chuẩn hơn)", "draw_grid")
         self._check(act, 10, "Tự khởi động lại khi bị kẹt", "auto_restart")
         self._check(act, 11, "Đọc cấu trúc giao diện của app (UI Automation) để bấm / điền chính xác hơn", "use_uia")
+        self._check(act, 12, "Cho trợ lý nghe âm thanh máy phát khi việc cần (bài nghe, video, ghi âm) — không bật micro",
+                    "listen_enabled")
+        self._spin(act, 13, 0, "  ↳ nghe tối đa mỗi lần (giây)", "listen_max_seconds", 10, 600, 10)
 
         pt = card(body, self.theme)
         pt.outer.pack(fill="x", pady=(0, 12))
@@ -1631,6 +1635,14 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         name = self.cfg.assistant_name or APP_TITLE
         if kind == "step":
             self.panel.on_step(msg)
+            return
+        if kind == "listening":
+            if getattr(self, "speaker", None):
+                self.speaker.stop()          # giọng đọc của Fishyu không được lẫn vào đoạn đang nghe
+            self.panel.on_step(f"♪ Mình đang nghe âm thanh máy phát ({msg})… Tạm đừng bật nhạc / video khác nhé.")
+            return
+        if kind == "listened":
+            self.panel.on_step("♪ Nghe xong: " + (msg if len(msg) <= 200 else msg[:197] + "…"))
             return
         if kind in ("question", "answered", "paused", "resumed", "restart", "approval"):
             self.panel.on_event(kind)
