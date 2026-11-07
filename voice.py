@@ -221,37 +221,95 @@ class Recorder:
 
 
 # --------------------------------------------------------------------------- chuyển giọng nói thành chữ
+def _transcribe_chat(cfg, data: bytes, ext: str, prompt: str, timeout: float) -> str | None:
+    """Dự phòng cho API kiểu OpenAI không có /audio/transcriptions: gửi âm thanh (wav/mp3) vào chat của model
+    đang dùng. Trả về None nếu model/proxy không nhận."""
+    import base64
+
+    import requests
+    fmt = {".wav": "wav", ".mp3": "mp3"}.get(ext)
+    if not fmt or not cfg.model:
+        return None
+    body = {"model": cfg.model, "messages": [{"role": "user", "content": [
+        {"type": "text", "text": prompt},
+        {"type": "input_audio", "input_audio": {"data": base64.b64encode(data).decode(), "format": fmt}}]}]}
+    try:
+        r = requests.post(cfg.base_url.rstrip("/") + "/chat/completions", json=body, timeout=timeout,
+                          headers={"Authorization": f"Bearer {cfg.api_key.strip()}"})
+        if r.status_code >= 400:
+            return None
+        msg = r.json()["choices"][0]["message"]["content"]
+    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
+        return None
+    if isinstance(msg, list):
+        msg = "".join(p.get("text", "") for p in msg if isinstance(p, dict))
+    return str(msg or "").strip().strip('"')
+
+
 def stt_model(cfg) -> str:
     if getattr(cfg, "stt_model", ""):
         return cfg.stt_model
     return "whisper-large-v3-turbo" if "groq.com" in (cfg.base_url or "") else "whisper-1"
 
 
-def transcribe(cfg, wav: bytes, timeout: float = 90) -> str:
-    """Gemini: gửi âm thanh kèm lời nhắc. Kiểu OpenAI: /audio/transcriptions (Whisper)."""
+# định dạng âm thanh gửi được: đuôi file → (mime cho Gemini hoặc None nếu Gemini không nhận, mime chung)
+AUDIO_TYPES = {
+    ".wav": ("audio/wav", "audio/wav"), ".mp3": ("audio/mp3", "audio/mpeg"), ".ogg": ("audio/ogg", "audio/ogg"),
+    ".flac": ("audio/flac", "audio/flac"), ".aac": ("audio/aac", "audio/aac"), ".aiff": ("audio/aiff", "audio/aiff"),
+    ".m4a": (None, "audio/mp4"), ".webm": (None, "audio/webm"), ".opus": ("audio/ogg", "audio/ogg"),
+}
+MAX_AUDIO_BYTES = {"gemini": 15 * 1024 * 1024, "openai": 25 * 1024 * 1024}
+
+VOICE_PROMPT = ("Transcribe this voice message exactly as spoken (usually Vietnamese), with correct diacritics and "
+                "punctuation. Reply with the transcript only, nothing else. If it is silent, reply with an empty "
+                "string.")
+LISTEN_PROMPT = ("Transcribe everything that is said in this audio, in the language(s) actually spoken — do not "
+                 "translate. Keep punctuation and numbers exact. If several people speak, put each turn on a new line "
+                 "starting with a speaker label (A:, B:, or their names if mentioned). Note important non-speech "
+                 "sounds or music briefly in [brackets]. If there is no speech at all, describe what you hear in one "
+                 "short line in [brackets]. Reply with the transcript only.")
+
+
+def transcribe(cfg, data: bytes, timeout: float = 90, filename: str = "voice.wav", task: str = "voice") -> str:
+    """Âm thanh → chữ. Gemini: gửi âm thanh kèm lời nhắc. Kiểu OpenAI: /audio/transcriptions (Whisper).
+    task="voice": câu bạn nói vào micro (tiếng Việt); task="listen": âm thanh máy phát / file ghi âm (mọi ngôn ngữ)."""
     import base64
+    import os
 
     import requests
 
     from llm import GeminiClient, LLMError, _raise_for
-    if len(wav) < 2000:
-        raise VoiceError("Chưa nghe thấy gì — giữ nút lâu hơn một chút nhé")
+    if len(data) < 2000:
+        raise VoiceError("Chưa nghe thấy gì — giữ nút lâu hơn một chút nhé" if task == "voice" else
+                         "đoạn âm thanh quá ngắn")
+    ext = os.path.splitext(filename)[1].lower() or ".wav"
+    gem_mime, mime = AUDIO_TYPES.get(ext, (None, "application/octet-stream"))
+    limit = MAX_AUDIO_BYTES["gemini" if cfg.provider == "gemini" else "openai"]
+    if len(data) > limit:
+        raise VoiceError(f"file âm thanh quá lớn ({len(data) // (1024 * 1024)} MB, tối đa {limit // (1024 * 1024)} MB)")
     if cfg.provider == "gemini":
+        if gem_mime is None:
+            raise VoiceError(f"Gemini chưa nhận định dạng {ext} — đổi sang mp3 / wav / ogg / flac")
         c = GeminiClient(cfg.api_key, cfg.model)
         body = {"contents": [{"role": "user", "parts": [
-            {"text": "Transcribe this voice message exactly as spoken (usually Vietnamese), with correct diacritics "
-                     "and punctuation. Reply with the transcript only, nothing else. If it is silent, reply with "
-                     "an empty string."},
-            {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}]}]}
+            {"text": VOICE_PROMPT if task == "voice" else LISTEN_PROMPT},
+            {"inline_data": {"mime_type": gem_mime, "data": base64.b64encode(data).decode()}}]}]}
         r = requests.post(f"{c.BASE}/models/{c.model}:generateContent", json=body, timeout=timeout,
                           headers={"x-goog-api-key": c.api_key})
         _raise_for(r)
         parts = (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
         return "".join(p.get("text", "") for p in parts if not p.get("thought")).strip().strip('"')
     url = cfg.base_url.rstrip("/") + "/audio/transcriptions"
+    form = {"model": stt_model(cfg), "response_format": "json"}
+    if task == "voice":
+        form["language"] = "vi"          # nghe máy phát / file thì để tự nhận ngôn ngữ (bài nghe tiếng Anh…)
     r = requests.post(url, headers={"Authorization": f"Bearer {cfg.api_key.strip()}"}, timeout=timeout,
-                      files={"file": ("voice.wav", wav, "audio/wav")},
-                      data={"model": stt_model(cfg), "language": "vi", "response_format": "json"})
+                      files={"file": (os.path.basename(filename), data, mime)}, data=form)
+    if r.status_code in (400, 404, 405, 501):
+        # nhiều proxy (vd. bán lại Gemini) không có Whisper nhưng model chat vẫn nghe được âm thanh
+        text = _transcribe_chat(cfg, data, ext, VOICE_PROMPT if task == "voice" else LISTEN_PROMPT, timeout)
+        if text is not None:
+            return text
     if r.status_code == 404:
         raise LLMError("Nhà cung cấp này không có API chuyển giọng nói thành chữ. Dùng Gemini, hoặc điền tên model "
                        "Whisper ở Cài đặt → Giọng nói.")

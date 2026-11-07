@@ -183,6 +183,23 @@ def profile_text(cfg) -> str:
     return "\n".join(lines)
 
 
+# --------------------------------------------------------------------------- nghe (thêm vào cuối lời nhắc khi được bật)
+LISTEN_ADDENDUM = """
+
+LISTENING: you can also HEAR what the computer plays (speakers / headphones — never the microphone). When the task depends on audio you have not heard yet — a listening exercise ("nghe và trả lời", "listen and choose"), a video or voice message whose content matters, a dictation — use:
+  {"type": "listen", "x": 500, "y": 400, "seconds": 90}
+It starts recording, then clicks the play button at (x, y) (leave x and y out if the audio is already playing), waits until the audio has finished (a few seconds of silence) or `seconds` have passed (max %d), and the transcript of what was said appears in the step log as "TRANSCRIPT: ...". Make listen the LAST action of the turn. Listen to each clip once and answer from the transcript; listen again only if the transcript is empty or unclear, or the exercise requires a second listening. If subtitles are visible on screen you may read them instead. Do not listen to anything the task does not need."""
+
+TOOLS_AUDIO_NOTE = """
+
+AUDIO FILES: read_file also works on audio files (.mp3 .wav .ogg .flac .aac .m4a .webm, up to ~15–25 MB) — it returns a transcript of what is said (in the spoken language). Use it for meeting recordings, voice notes, lectures: e.g. read the recording, then write minutes / a summary to a new file."""
+
+
+def with_listening(prompt: str, max_seconds: int = 180) -> str:
+    """Lời nhắc gốc giữ nguyên, chỉ thêm phần hướng dẫn nghe ở cuối."""
+    return prompt + (LISTEN_ADDENDUM % max_seconds)
+
+
 def general_prompt(assistant: str, user: str) -> str:
     return GENERAL_PROMPT.format(assistant=assistant or "Fishyu", user=user or "the user")
 
