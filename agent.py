@@ -195,6 +195,7 @@ class Agent(threading.Thread):
                                allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
                                allow_apps=general and bool(getattr(cfg, "allow_apps", True)),
                                fit_windows=bool(getattr(cfg, "fit_windows", True)))
+            self._setup_precision()
             mode_label = "việc chung" if general else "học tập"
             self.log(f"▶ Bắt đầu [{mode_label}] {self.title} — vùng {self.region}, model {cfg.model}, "
                      f"suy nghĩ: {cfg.reasoning}, ảnh {cfg.image_max_width}px"
@@ -246,13 +247,66 @@ class Agent(threading.Thread):
         unchanged_streak = 0 if changed else unchanged_streak + 1
         return img, th, changed, unchanged_streak
 
+    def _setup_precision(self) -> None:
+        """Bấm chính xác (3.0): cách model viết toạ độ (đo bằng "Kiểm tra bấm"), thử lại khi thả trượt."""
+        cfg, ex = self.cfg, self.ex
+        mode = cfg.coord_mode() if hasattr(cfg, "coord_mode") else "normal"
+        ex.coord_mode = mode
+        ex.verify_drops = bool(getattr(cfg, "verify_drops", True))
+        if ex.verify_drops:
+            try:
+                import dragmem
+                ex.drag_memory = dragmem.DragMemory()
+            except Exception:  # noqa: BLE001
+                ex.drag_memory = None
+        if mode != "normal":
+            self.log(f"   (model {cfg.model} viết toạ độ kiểu \"{mode}\" — đã đo khi kiểm tra bấm, tự đổi lại)")
+
+    def _prepare_image(self, img) -> tuple[bytes, str]:
+        """Ảnh gửi AI + lời giải thích những gì app vẽ thêm lên ảnh (vòng đỏ chỗ vừa bấm, số id phần tử)."""
+        cfg, ex = self.cfg, self.ex
+        left, top, w, h = self.region if self.region else (0, 0, img.width, img.height)
+        marks, tags = [], []
+        if ex is not None and getattr(cfg, "mark_clicks", True):
+            n = 0
+            for kind, x, y in list(getattr(ex, "marks", None) or [])[-6:]:
+                if not (left <= x < left + w and top <= y < top + h):
+                    continue
+                if kind == "click":
+                    n += 1
+                marks.append((str(n) if kind == "click" else kind, x - left, y - top))
+        if ex is not None:
+            ex.marks = []
+        if (ex is not None and self.mode == "general" and getattr(cfg, "mark_elements", True)
+                and getattr(ex, "elements", None)):
+            for e in ex.elements.values():
+                if e.kind in capture.TAG_KINDS:
+                    x1, y1, x2, y2 = e.rect
+                    tags.append((e.id, (x1 - left, y1 - top, x2 - left, y2 - top)))
+        jpeg, size = capture.prepare_ex(img, cfg.image_max_width, cfg.draw_grid, marks, tags)
+        if ex is not None:
+            ex.image_size = size
+        lines = [f"Screenshot size: {size[0]}x{size[1]} px. Coordinates use the 0-1000 scale, NOT pixels: "
+                 "x = 0 (left edge) … 1000 (right edge), y = 0 (top edge) … 1000 (bottom edge); give x first."]
+        if marks:
+            lines.append("RED RINGS on this screenshot (drawn by the app, not part of the screen) show exactly where "
+                         "your previous step's clicks landed, numbered in order (\"from\"/\"to\" = a drag). If a "
+                         "ring is not on what you meant to hit, shift your coordinates by that error this time.")
+        if tags:
+            lines.append("YELLOW NUMBER TAGS (drawn by the app) are the ids of the UI elements list — act on those "
+                         "elements with click_element / set_text / select_element instead of coordinates.")
+        return jpeg, "\n" + "\n".join(lines)
+
     def _call_model(self, system: str, user_text: str, img):
         cfg = self.cfg
         wait = cfg.min_interval - (time.time() - self.last_call)  # giãn cách gọi API cho hợp quota
         if wait > 0:
             self._sleep(wait)
         self.last_call = time.time()
-        jpeg = capture.prepare(img, cfg.image_max_width, cfg.draw_grid) if img is not None else None
+        jpeg = None
+        if img is not None:
+            jpeg, extra = self._prepare_image(img)
+            user_text += extra
         raw = complete_with_retry(self.client, system, user_text, jpeg, self.stop_event, self.log)
         return extract_json(raw)
 
@@ -276,6 +330,10 @@ class Agent(threading.Thread):
                 results.append(f"FAILED {a.get('type')}: {e}")
                 self.log(f"   ✗ {a.get('type')}: {e}")
             ex._sleep(ex.rng.uniform(*((0.1, 0.25) if cfg.fast_mode else (0.35, 0.8))))
+        notes = getattr(ex, "notes", None)
+        if notes:
+            results.extend(notes)
+            ex.notes = []
         return results
 
     def _listening_on(self) -> bool:
@@ -317,7 +375,7 @@ class Agent(threading.Thread):
         self._event("listening", f"tối đa {secs} giây")
         self.input_busy.set()              # thông báo của app chờ nghe xong mới hiện (không lẫn tiếng "ting")
         try:
-            rec = listen.record(secs, self.stop_event, on_start=start)
+            rec = listen.record(secs, self.stop_event, on_start=start, log=self.log)
         except listen.ListenError as e:
             self.log(f"   ✗ listen: {e}")
             return f"FAILED listen: {e}"
@@ -326,10 +384,17 @@ class Agent(threading.Thread):
         if rec.stopped_by == "stop":
             raise Stopped()
         note = f" ({clicked[0]})" if clicked and clicked[0] is not True else ""
+        if rec.already_playing and play:
+            note += (" (audio was ALREADY playing when listening started, so the play button was NOT clicked — "
+                     "clicking it would have paused it)")
+            self.log("   ♪ đang có tiếng sẵn — không bấm nút phát (bấm sẽ thành tạm dừng)")
         if not rec.heard:
-            self.log("   ♪ không nghe thấy âm thanh nào")
-            return ("listen: NOTHING was heard in 10 s" + note + ". The audio may not have started (click its play "
-                    "button with x, y), it may be muted inside the player, or it already finished.")
+            self.log(f"   ♪ không nghe thấy âm thanh nào (đã nghe {rec.devices} thiết bị, độ to lớn nhất "
+                     f"{rec.peak:.0f})")
+            return (f"listen: NOTHING was heard on any speaker/headphone in {listen.WAIT_START:.0f} s" + note + ". "
+                    "The audio may not have started (click its play button with x, y — check the screenshot: if it "
+                    "now shows a play ▶ icon it is paused), it may be muted inside the player, or it already "
+                    "finished. Do not repeat the same listen blindly.")
         try:
             text = voice.transcribe(self.cfg, rec.wav, timeout=180, filename="listen.wav", task="listen")
         except Exception as e:  # noqa: BLE001
@@ -337,7 +402,13 @@ class Agent(threading.Thread):
             return f"FAILED listen: heard {rec.seconds:.0f}s of audio but could not transcribe it: {e}"
         why = {"silence": "the audio finished", "max": f"reached the {secs}s limit — it may continue"}.get(
             rec.stopped_by, rec.stopped_by)
-        self.log(f"   ♪ nghe được {rec.seconds:.0f}s: {text[:160]}")
+        if not text.strip():
+            self.log(f"   ♪ có tiếng ({rec.seconds:.0f}s, độ to {rec.peak:.0f}) nhưng bản chép lời trống — có thể chỉ có "
+                     "nhạc / không có lời, hoặc model không nghe được âm thanh")
+            return (f"listen ({rec.seconds:.0f}s of audio, {why}){note}: sound WAS captured but the transcript came "
+                    "back empty — it may be music or sound without speech, or the AI provider cannot transcribe "
+                    "audio. Use subtitles if visible, or ask the user.")
+        self.log(f"   ♪ nghe được {rec.seconds:.0f}s qua {rec.device or 'loa'}: {text[:160]}")
         self._event("listened", text[:200])
         return f"listen ({rec.seconds:.0f}s of audio, {why}){note}: TRANSCRIPT: {text[:3500] or '(empty)'}"
 
