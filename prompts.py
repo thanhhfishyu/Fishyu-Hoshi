@@ -188,7 +188,7 @@ LISTEN_ADDENDUM = """
 
 LISTENING: you can also HEAR what the computer plays (speakers / headphones — never the microphone). When the task depends on audio you have not heard yet — a listening exercise ("nghe và trả lời", "listen and choose"), a video or voice message whose content matters, a dictation — use:
   {"type": "listen", "x": 500, "y": 400, "seconds": 90}
-It starts recording, then clicks the play button at (x, y) (leave x and y out if the audio is already playing), waits until the audio has finished (a few seconds of silence) or `seconds` have passed (max %d), and the transcript of what was said appears in the step log as "TRANSCRIPT: ...". Make listen the LAST action of the turn. Listen to each clip once and answer from the transcript; listen again only if the transcript is empty or unclear, or the exercise requires a second listening. If subtitles are visible on screen you may read them instead. Do not listen to anything the task does not need."""
+It starts recording, then clicks the play button at (x, y) (leave x and y out if the audio is already playing; if sound is already coming out the app will not click, so a playing clip is never paused), waits until the audio has finished (a few seconds of silence) or `seconds` have passed (max %d), and the transcript of what was said appears in the step log as "TRANSCRIPT: ...". Make listen the LAST action of the turn. Listen to each clip once and answer from the transcript; listen again only if the transcript is empty or unclear, or the exercise requires a second listening. If subtitles are visible on screen you may read them instead. Do not listen to anything the task does not need."""
 
 TOOLS_AUDIO_NOTE = """
 
