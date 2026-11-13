@@ -1,8 +1,26 @@
-# Fishyu — trợ lý & đồng nghiệp AI trên Windows
+# Fishyu Hoshi — trợ lý & đồng nghiệp AI trên Windows
 
-Fishyu (trước đây là **AutoStudy**) là một app Windows dùng AI để **làm việc thay bạn** — trên màn hình (nhìn vào
+Fishyu Hoshi (trước đây là **Fishyu-ED**, và trước nữa là **AutoStudy**) là một app Windows dùng AI để **làm việc thay bạn** — trên màn hình (nhìn vào
 một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật) hoặc **thẳng trên file** trong một thư mục — và là
 **người bạn đồng hành** luôn ở cạnh: để ý bạn làm việc bao lâu, nhắc nghỉ, hỏi thăm, cùng bạn tập trung.
+
+**Mới ở bản 3.0 — Fishyu Hoshi**
+- **Đổi tên** thành Fishyu Hoshi (file `FishyuHoshi.exe`, icon có thêm ngôi sao). Dữ liệu, cài đặt, trò chuyện của
+  bản cũ giữ nguyên; biểu tượng cũ ngoài Desktop / Start Menu tự trỏ sang bản mới. Chú cá trợ lý vẫn tên Fishyu.
+- **Bấm trúng hơn**:
+  - Cú bấm của AI không còn rơi vào bảng theo dõi / thông báo của app nằm đè lên chỗ cần bấm (AI không nhìn thấy
+    chúng vì chúng được ẩn khỏi ảnh chụp, nên trước đây bấm vào đó là trượt).
+  - Ảnh bước sau có **vòng đỏ** đánh dấu chỗ vừa bấm — AI thấy mình lệch bao nhiêu và tự chỉnh.
+  - Việc chung: nút / ô đọc được được **đánh số lên ảnh**, AI bấm theo số thay vì đoán toạ độ; bấm sát mép một nút
+    thì tự kéo vào giữa nút.
+  - Model trả toạ độ theo pixel của ảnh thay vì thang 0–1000 → app tự nhận ra và đổi lại.
+  - **Kéo thả** vào ô nhỏ mà không ăn → tự kéo lại, thả ở vài điểm quanh ô đích; điểm nào ăn thì **ghi nhớ** cho
+    app / trang web đó và lần sau thử trước.
+  - Nút **Kiểm tra AI bấm có chuẩn không** (Kết nối AI): đo lệch do máy (phóng to màn hình…) hay do model, model có
+    viết toạ độ ngược [y, x] / theo pixel không — có thì app tự chỉnh cho model đó.
+- **Nghe chắc hơn**: nghe mọi loa / tai nghe cùng lúc (trình duyệt phát ra thiết bị khác thiết bị mặc định vẫn nghe
+  được), đang phát sẵn thì không bấm nút phát nữa (bấm sẽ thành tạm dừng), âm lượng nhỏ vẫn nhận, chờ được khoảng
+  lặng dài giữa các câu, nhật ký ghi rõ thiết bị và độ to.
 
 **Mới ở bản 2.5**
 - **Nghe được tiếng máy tính phát ra** — bài nghe ("nghe và chọn đáp án"), video, tin nhắn thoại, chính tả: trợ lý
@@ -80,7 +98,7 @@ một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật
 
 ## Tải về
 
-Vào mục [Releases](../../releases) và tải `Fishyu.exe` của bản mới nhất. File chạy độc lập, không cần cài Python.
+Vào mục [Releases](../../releases) và tải `FishyuHoshi.exe` của bản mới nhất (bản 2.x tên `Fishyu.exe`). File chạy độc lập, không cần cài Python.
 
 > Windows Defender / SmartScreen có thể cảnh báo vì exe chưa ký số và có điều khiển chuột/bàn phím.
 > Chọn "More info → Run anyway" hoặc thêm vào ngoại lệ.
@@ -90,9 +108,9 @@ Bản 1.x (AutoStudy) vẫn được giữ nguyên ở nhánh [`v1`](../../tree/
 ## Tự đóng gói từ mã nguồn
 
 1. Cài **Python 3.10+** từ python.org (tick "Add Python to PATH").
-2. Nhấp đúp `build.bat` → chờ vài phút → có `dist\Fishyu.exe`.
+2. Nhấp đúp `build.bat` → chờ vài phút → có `dist\FishyuHoshi.exe`.
    - Muốn chạy thẳng mã nguồn không cần đóng gói: nhấp đúp `run.bat`.
-3. Mỗi khi tạo Release trên GitHub, workflow `.github/workflows/release.yml` tự đóng gói `Fishyu.exe` trên Windows
+3. Mỗi khi tạo Release trên GitHub, workflow `.github/workflows/release.yml` tự đóng gói `FishyuHoshi.exe` trên Windows
    và gắn vào Release.
 
 ## Bắt đầu
@@ -142,8 +160,15 @@ Mỗi bước: chụp vùng → gửi ảnh + yêu cầu + nhật ký các bư�
 `open_app` / `switch_app`, `click_element` / `set_text` / `select_element` theo số thứ tự phần tử giao diện) và
 trạng thái → app thực hiện → lặp lại.
 
-**Nghe** (`listen`): app bắt đầu ghi âm thanh đầu ra của Windows (WASAPI loopback), *rồi* mới bấm nút phát AI chỉ
-định để không hụt câu đầu, ghi tới khi âm thanh dừng ~3 giây hoặc hết thời gian tối đa (mặc định 180 giây), chuyển
+**Ảnh gửi AI** ghi kèm kích thước và nhắc toạ độ là thang 0–1000 (không phải pixel). Chỗ vừa bấm / kéo ở bước trước
+được vẽ vòng đỏ có số thứ tự; ở Việc chung, nút / ô đọc được qua UI Automation được đánh số vàng khớp với danh sách
+id. Lúc bấm, cửa sổ của app (bảng theo dõi, thông báo, nhân vật — vốn ẩn khỏi ảnh chụp) được cho bấm xuyên qua.
+Kéo thả xong mà ô nguồn / ô đích không đổi gì thì app kéo lại, thả lệch 8–16 px quanh đích (tối đa 4 lần), ghi nhớ
+chỗ lệch ăn được theo chương trình (với trình duyệt: theo tên trang).
+
+**Nghe** (`listen`): app bắt đầu ghi âm thanh đầu ra của Windows (WASAPI loopback, mọi loa / tai nghe cùng lúc),
+nếu chưa có tiếng *thì* mới bấm nút phát AI chỉ định (đang phát sẵn thì không bấm — bấm sẽ thành tạm dừng), ghi tới
+khi âm thanh dừng ~5 giây hoặc hết thời gian tối đa (mặc định 180 giây), chuyển
 thành chữ bằng chính nhà cung cấp AI bạn chọn (Gemini, hoặc Whisper với API kiểu OpenAI; proxy không có Whisper thì
 gửi âm thanh vào model chat), rồi đưa bản chép lời — đúng ngôn ngữ đang nói, không dịch — vào nhật ký bước cho AI.
 Trong lúc nghe, giọng đọc của Fishyu tạm dừng và thông báo của app chờ nghe xong mới hiện để không lẫn vào. Ở Làm
@@ -151,7 +176,7 @@ với file, `read_file` trên file âm thanh trả về bản chép lời (tối
 
 **Làm với file** không chụp màn hình: mỗi bước AI gọi tối đa 4 công cụ — `list_dir`, `read_file`, `search` (chỉ
 đọc, không cần hỏi) và `write_file`, `edit_file`, `run_python` (thay đổi — luôn chờ bạn bấm *Cho phép*). Kết quả
-công cụ quay lại cho AI ở bước sau. Đoạn Python chạy bằng chính `Fishyu.exe --run-script` (bản exe không cần cài
+công cụ quay lại cho AI ở bước sau. Đoạn Python chạy bằng chính `FishyuHoshi.exe --run-script` (bản exe không cần cài
 Python), thư mục hiện tại là thư mục làm việc, có giới hạn thời gian; app báo lại những file được tạo / sửa / xoá.
 
 | Chế độ | Trạng thái AI trả về |
@@ -197,6 +222,8 @@ rê nhẹ trên đích rồi mới thả, dùng SendInput để trình duyệt n
 | Giãn cách gọi API | Mặc định 4,5 giây ≈ 13 lần/phút, vừa quota miễn phí của Gemini Flash. Gặp lỗi 429 app tự chờ và thử lại. |
 | Mức suy nghĩ của AI | "Thấp" (mặc định) nhanh hơn nhiều; "Tắt" nhanh nhất nhưng dễ sai câu khó. |
 | Ảnh gửi AI rộng | 1024 nhanh hơn, 1600 đọc chữ nhỏ tốt hơn. |
+| Kiểm tra AI bấm có chuẩn không | Kết nối AI → Tốc độ & chất lượng. Đo độ lệch của máy và của model đang chọn (gọi AI 3 lần), tự chỉnh nếu model viết toạ độ kiểu khác. |
+| Bấm chính xác | Cài đặt → Khi làm việc: vòng đỏ chỗ vừa bấm, đánh số nút / ô lên ảnh, kéo thả trượt thì tự thử quanh ô đích (đều bật mặc định). |
 | Thông báo nổi | Bật/tắt, thời gian tự ẩn, có báo tiến độ hay không, âm báo, báo khi trợ lý trả lời lúc bạn ở cửa sổ khác. |
 | UI Automation | Việc chung đọc cấu trúc giao diện để bấm / điền chính xác (bật mặc định). |
 | Nghe âm thanh máy phát | Cho trợ lý nghe loa / tai nghe khi việc cần (bật mặc định), nghe tối đa bao nhiêu giây mỗi lần (mặc định 180). |
@@ -209,7 +236,7 @@ Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để 
 `config.json` (cấu hình, kể cả API key dạng chữ thường), `tasks.json` (công việc), `chat.json` (trò chuyện),
 `memory.json` (những gì trợ lý nhớ về bạn; `memory.bak.json` là bản trước lần gộp gần nhất), `journal.json`
 (nhật ký ký ức), `chat_archive\` (tin nhắn gốc đã nén), `farm.json` (nông trại), `skins\` (gói nhân vật đã cài),
-`log.txt` (nhật ký; bản cũ ở `log.old.txt`),
+`log.txt` (nhật ký; bản cũ ở `log.old.txt`), `drag_tips.json` (chỗ thả lệch đã học cho từng app / trang),
 `companion.json` (chỉ số nhân vật, số lượt tập trung), `activity.json` (thời gian dùng từng chương trình / cửa sổ,
 giữ 14 ngày), `backups\` (bản sao lưu của chế độ Làm với file), `scripts\` (các đoạn code đã chạy, giữ 60 đoạn gần
 nhất), `voice\` (âm thanh tạm).
