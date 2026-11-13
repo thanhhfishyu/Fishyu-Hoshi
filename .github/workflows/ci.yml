@@ -59,9 +59,11 @@ jobs:
           if (-not (Select-String -Path "$d\out.txt" -Pattern "DPI AWARE 2" -Quiet)) { throw "exe is not per-monitor DPI aware" }
           if (-not (Test-Path "$d\t.xlsx") -or -not (Test-Path "$d\t.docx")) { throw "files not created" }
           if ((Get-Content -Encoding utf8 "$d\t.txt") -ne "tiếng Việt") { throw "utf-8 text broken" }
+      # chỉ để tải thử bản build của từng lần đẩy code; hết dung lượng Artifacts thì bỏ qua, không làm hỏng kiểm tra
       - name: Tải exe lên Artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FishyuHoshi-windows-${{ github.sha }}
           path: dist/FishyuHoshi.exe
-          retention-days: 14
+          retention-days: 3
