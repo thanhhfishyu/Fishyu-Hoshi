@@ -244,7 +244,7 @@ def code_warnings(code: str, root: str) -> list[str]:
 
 # --------------------------------------------------------------------------- chạy code
 def script_command(script: str, out: str) -> list[str]:
-    """Bản exe chạy code bằng chính Fishyu.exe (không cần cài Python); bản chạy từ mã nguồn dùng python hiện tại."""
+    """Bản exe chạy code bằng chính FishyuHoshi.exe (không cần cài Python); bản chạy từ mã nguồn dùng python hiện tại."""
     if getattr(sys, "frozen", False):
         return [sys.executable, "--run-script", script, out]
     runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_runner.py")

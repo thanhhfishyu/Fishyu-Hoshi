@@ -1,6 +1,6 @@
-"""Chạy một đoạn Python trợ lý viết (bạn đã bấm Cho phép) — bản exe dùng chính Fishyu.exe nên không cần cài Python.
+"""Chạy một đoạn Python trợ lý viết (bạn đã bấm Cho phép) — bản exe dùng chính FishyuHoshi.exe nên không cần cài Python.
 
-    Fishyu.exe --run-script <script.py> <output.txt>
+    FishyuHoshi.exe --run-script <script.py> <output.txt>
     python -X utf8 script_runner.py <script.py> <output.txt>
 
 Mọi thứ đoạn code in ra (kể cả lỗi) được ghi vào output.txt để trợ lý đọc lại.
