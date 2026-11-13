@@ -10,6 +10,9 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
+import types
 import unittest
 import wave
 from unittest import mock
@@ -90,6 +93,94 @@ class GateTests(unittest.TestCase):
         rec = listen.record(3, wait_start=1.5, silence_after=1)
         self.assertIn(rec.stopped_by, ("nothing", "silence", "max"))
         self.assertTrue(rec.wav.startswith(b"RIFF"))
+
+
+# ------------------------------------------------------------------ ghi âm với thư viện âm thanh giả (nhiều loa)
+class FakeStream:
+    def __init__(self, script, callback):
+        self.script, self.callback = script, callback
+        self.active = False
+
+    def start_stream(self):
+        self.active = True
+        t0 = time.time()
+
+        def run():
+            while self.active:
+                chunk = self.script(time.time() - t0)
+                if chunk is not None:          # loopback thật: im lặng thì không gửi gì
+                    self.callback(chunk, 1024, {}, 0)
+                time.sleep(0.02)
+        threading.Thread(target=run, daemon=True).start()
+
+    def stop_stream(self):
+        self.active = False
+
+    def close(self):
+        self.active = False
+
+    def is_active(self):
+        return self.active
+
+
+def fake_pyaudio(scripts: dict):
+    devs = [{"index": i, "name": f"Loa {i} [Loopback]", "defaultSampleRate": 48000, "maxInputChannels": 2}
+            for i in sorted(scripts)]
+
+    class PA:
+        def get_default_wasapi_loopback(self):
+            return devs[0]
+
+        def get_loopback_device_info_generator(self):
+            yield from devs
+
+        def open(self, input_device_index=None, stream_callback=None, **kw):
+            return FakeStream(scripts[input_device_index], stream_callback)
+
+        def terminate(self):
+            pass
+    return types.SimpleNamespace(PyAudio=PA, paInt16=8, paContinue=0)
+
+
+def loud_between(a, b):
+    return lambda t: LOUD if a <= t < b else None
+
+
+class RecordTests(unittest.TestCase):
+    def test_hears_the_device_that_actually_plays(self):
+        started = []
+        pa = fake_pyaudio({0: lambda t: None, 1: loud_between(1.0, 2.0)})
+        rec = listen.record(10, on_start=lambda: started.append(1), silence_after=0.5, wait_start=3, _pyaudio=pa)
+        self.assertEqual(started, [1])                 # chưa có tiếng → bấm phát
+        self.assertTrue(rec.heard)
+        self.assertEqual(rec.stopped_by, "silence")
+        self.assertEqual(rec.device, "Loa 1")          # loa thứ hai, không phải loa mặc định
+        self.assertEqual(rec.devices, 2)
+        self.assertGreater(rec.seconds, 0.3)
+        self.assertGreater(rec.peak, listen.SILENCE_RMS)
+
+    def test_already_playing_is_not_clicked(self):
+        started = []
+        pa = fake_pyaudio({0: loud_between(0, 1.6)})
+        rec = listen.record(10, on_start=lambda: started.append(1), silence_after=0.5, wait_start=3, _pyaudio=pa)
+        self.assertEqual(started, [])                  # bấm nữa là thành tạm dừng
+        self.assertTrue(rec.already_playing)
+        self.assertTrue(rec.heard)
+
+    def test_nothing_and_stop(self):
+        pa = fake_pyaudio({0: lambda t: None})
+        rec = listen.record(10, silence_after=0.5, wait_start=1.0, _pyaudio=pa)
+        self.assertEqual((rec.heard, rec.stopped_by), (False, "nothing"))
+        stop = threading.Event()
+        threading.Timer(0.3, stop.set).start()
+        rec = listen.record(10, stop_event=stop, _pyaudio=fake_pyaudio({0: loud_between(0, 9)}))
+        self.assertEqual(rec.stopped_by, "stop")
+
+    def test_quiet_audio_still_counts(self):
+        quiet = array.array("h", [120, -120] * 512).tobytes()     # nhạc / giọng rất nhỏ
+        pa = fake_pyaudio({0: lambda t: quiet if 1.0 <= t < 1.8 else None})
+        rec = listen.record(10, silence_after=0.4, wait_start=3, _pyaudio=pa)
+        self.assertTrue(rec.heard)
 
 
 # ------------------------------------------------------------------ trợ lý dùng thao tác "listen" (AI & màn hình giả)
@@ -321,6 +412,17 @@ class TranscribeTests(unittest.TestCase):
         self.assertEqual(part["type"], "input_audio")
         self.assertEqual(part["input_audio"]["format"], "wav")
         self.assertEqual(bodies[0]["model"], "gemini-x")
+
+    def test_empty_whisper_result_asks_chat_model(self):
+        cfg = Config(provider="openai", api_key="k", base_url="https://proxy.example/v1", model="gemini-x")
+
+        def post(url, json=None, **kw):
+            if url.endswith("/audio/transcriptions"):
+                return FakeResp(200, {"text": ""})
+            return FakeResp(200, {"choices": [{"message": {"content": "Listen and repeat."}}]})
+        with mock.patch("requests.post", post):
+            self.assertEqual(voice.transcribe(cfg, bytes(80000), filename="listen.wav", task="listen"),
+                             "Listen and repeat.")
 
     def test_gemini_mime_and_unsupported_format(self):
         cfg = Config(provider="gemini", api_key="k", model="gemini-flash-latest")
