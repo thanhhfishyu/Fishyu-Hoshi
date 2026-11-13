@@ -315,7 +315,7 @@ TARGET_APP = textwrap.dedent('''
     except Exception:
         pass
     out = sys.argv[1]
-    r = tk.Tk(); r.overrideredirect(True); r.geometry("300x200+200+200"); r.attributes("-topmost", True)
+    r = tk.Tk(); r.overrideredirect(True); r.geometry("300x200+200+200")   # cửa sổ thường (không luôn trên cùng)
     c = tk.Canvas(r, width=300, height=200, bg="white", highlightthickness=0); c.pack()
     c.bind("<Button-1>", lambda e: open(out, "a").write(f"{e.x_root} {e.y_root}\\n"))
     open(out + ".ready", "w").write("1")
@@ -376,10 +376,10 @@ class WindowsClickThroughTests(unittest.TestCase):
                 root.update()
                 time.sleep(0.05)
             self.assertEqual(hits, [1])               # cửa sổ của app không nhận thêm
-            self.assertTrue(winutil.own_window_at(*pt))   # và đã trở lại như cũ
             with open(out) as f:
                 got = [tuple(map(int, line.split())) for line in f if line.strip()]
             self.assertEqual(got, [pt])               # cú bấm tới đúng cửa sổ đích, đúng pixel
+            self.assertTrue(winutil.own_window_at(*pt))   # bảng (luôn trên cùng) lại hứng chuột như cũ
             root.destroy()
         finally:
             proc.kill()
