@@ -116,7 +116,8 @@ def foreground_is_window_at(x: int, y: int) -> bool:
     u.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
     fg = u.GetForegroundWindow()
     fg_root = u.GetAncestor(fg, 2) if fg else 0
-    return bool(fg_root) and fg_root == root_at(x, y)
+    # cửa sổ của Fishyu (bảng theo dõi, thông báo) nằm đè lên điểm đó không tính — lấy cửa sổ thật bên dưới
+    return bool(fg_root) and fg_root in (root_at(x, y), target_root_at(x, y))
 
 
 # ------------------------------------------------------------------ màn hình & cửa sổ nổi (2.x)
@@ -320,7 +321,7 @@ def create_shortcut(where: str, name: str, icon: str = "") -> str:
     lnk = os.path.join(folder, f"{name}.lnk")
     script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:FY_LNK);"
               "$s.TargetPath=$env:FY_TARGET;$s.Arguments=$env:FY_ARGS;$s.WorkingDirectory=$env:FY_DIR;"
-              "if($env:FY_ICON){$s.IconLocation=$env:FY_ICON};$s.Description='Fishyu - trợ lý & đồng nghiệp AI';"
+              "if($env:FY_ICON){$s.IconLocation=$env:FY_ICON};$s.Description='Fishyu Hoshi - trợ lý & đồng nghiệp AI';"
               "$s.Save()")
     ok, out = _ps(script, {"FY_LNK": lnk, "FY_TARGET": target, "FY_ARGS": args, "FY_DIR": workdir,
                            "FY_ICON": icon or (target if getattr(sys, "frozen", False) else "")})
@@ -520,3 +521,128 @@ def ime_resume(state: tuple[int, bool]) -> None:
             _ime_msg(hwnd, _IMC_SETOPENSTATUS, 1)
         except Exception:  # noqa: BLE001
             pass
+
+
+# ------------------------------------------------------------------ cửa sổ của chính app không được hứng cú bấm của AI
+# Bảng theo dõi, thông báo nổi, nhân vật… được ẩn khỏi ảnh chụp gửi AI (exclude_from_capture). AI vì thế "nhìn xuyên"
+# qua chúng — nhưng chuột thì không: cú bấm rơi vào chỗ bị che sẽ trúng cửa sổ của Fishyu thay vì nút AI nhắm tới.
+# Lúc bấm, các cửa sổ đó được cho "bấm xuyên qua" (WS_EX_TRANSPARENT) rồi trả lại như cũ ngay sau đó.
+_WS_EX_TRANSPARENT, _WS_EX_LAYERED, _LWA_ALPHA = 0x00000020, 0x00080000, 0x2
+_GA_ROOT, _GW_HWNDNEXT = 2, 2
+if IS_WIN:
+    _UC = ctypes.WinDLL("user32", use_last_error=True)    # bản riêng: argtypes không đụng với phần khác
+    _UC.WindowFromPoint.restype = ctypes.c_void_p
+    _UC.WindowFromPoint.argtypes = [_POINT]
+    _UC.GetAncestor.restype = ctypes.c_void_p
+    _UC.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    _UC.GetWindow.restype = ctypes.c_void_p
+    _UC.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    _UC.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    _UC.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    _UC.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(_RECT)]
+    _GWLP = getattr(_UC, "GetWindowLongPtrW", None) or _UC.GetWindowLongW
+    _SWLP = getattr(_UC, "SetWindowLongPtrW", None) or _UC.SetWindowLongW
+    _GWLP.restype = ctypes.c_ssize_t
+    _GWLP.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _SWLP.restype = ctypes.c_ssize_t
+    _SWLP.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    _UC.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ubyte, ctypes.c_ulong]
+    _UC.RedrawWindow.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+
+
+def _pid_of(hwnd) -> int:
+    pid = ctypes.c_ulong(0)
+    _UC.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return int(pid.value)
+
+
+def _top_at(x: int, y: int) -> int:
+    h = _UC.WindowFromPoint(_POINT(int(x), int(y)))
+    return (_UC.GetAncestor(h, _GA_ROOT) or h or 0) if h else 0
+
+
+def own_window_at(x: int, y: int) -> int:
+    """Cửa sổ trên cùng tại (x, y) nếu nó là của chính app (0 nếu không)."""
+    if not IS_WIN:
+        return 0
+    import os
+    try:
+        h = _top_at(x, y)
+        return h if h and _pid_of(h) == os.getpid() else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+class click_through_own:
+    """with click_through_own([(x, y), …]) as n: — trong khối này, cửa sổ của app đang che các điểm đó không hứng
+    chuột (n = số cửa sổ đã cho bấm xuyên). Ra khỏi khối là trả lại như cũ."""
+
+    def __init__(self, points):
+        self.points = [(int(x), int(y)) for x, y in points]
+        self.changed: list[tuple[int, int]] = []
+
+    def __enter__(self) -> int:
+        if not IS_WIN:
+            return 0
+        try:
+            for x, y in self.points:
+                for _ in range(6):                      # có thể có vài cửa sổ chồng nhau
+                    h = own_window_at(x, y)
+                    if not h or any(h == c[0] for c in self.changed):
+                        break
+                    old = int(_GWLP(h, _GWL_EXSTYLE))
+                    _SWLP(h, _GWL_EXSTYLE, old | _WS_EX_TRANSPARENT | _WS_EX_LAYERED)
+                    if not old & _WS_EX_LAYERED:        # mới thành "layered" thì phải đặt độ mờ, không là biến mất
+                        _UC.SetLayeredWindowAttributes(h, 0, 255, _LWA_ALPHA)
+                    self.changed.append((h, old))
+        except Exception:  # noqa: BLE001 — không làm hỏng cú bấm vì chuyện này
+            pass
+        return len(self.changed)
+
+    def __exit__(self, *exc):
+        for h, old in reversed(self.changed):
+            try:
+                _SWLP(h, _GWL_EXSTYLE, old)
+                if not old & _WS_EX_LAYERED:
+                    _UC.RedrawWindow(h, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0400)  # INVALIDATE|ERASE|ALLCHILDREN|FRAME
+            except Exception:  # noqa: BLE001
+                pass
+        self.changed.clear()
+        return False
+
+
+def target_root_at(x: int, y: int) -> int:
+    """Cửa sổ gốc tại (x, y) mà AI đang làm việc — bỏ qua cửa sổ của chính app (bảng theo dõi, thông báo…)
+    nằm đè lên, lấy cửa sổ ngay bên dưới."""
+    if not IS_WIN:
+        return 0
+    import os
+    me = os.getpid()
+    try:
+        h = _top_at(x, y)
+        if not h or _pid_of(h) != me:
+            return h or 0
+        w, n = _UC.GetWindow(h, _GW_HWNDNEXT), 0
+        while w and n < 600:
+            n += 1
+            if _UC.IsWindowVisible(w) and _pid_of(w) != me:
+                r = _RECT()
+                ex = int(_GWLP(w, _GWL_EXSTYLE))
+                clickthrough = (ex & _WS_EX_TRANSPARENT) and (ex & _WS_EX_LAYERED)
+                if (not clickthrough and _UC.GetWindowRect(w, ctypes.byref(r))
+                        and r.left <= x < r.right and r.top <= y < r.bottom):
+                    return w
+            w = _UC.GetWindow(w, _GW_HWNDNEXT)
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
+def dpi_scale() -> float:
+    """Hệ số phóng to màn hình chính (1.0 = 100%, 1.5 = 150%)."""
+    if not IS_WIN:
+        return 1.0
+    try:
+        return max(1.0, _UC.GetDpiForSystem() / 96.0)
+    except Exception:  # noqa: BLE001
+        return 1.0

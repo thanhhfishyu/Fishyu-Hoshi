@@ -10,7 +10,7 @@ import threading
 import time
 
 if len(sys.argv) > 2 and sys.argv[1] == "--run-script":
-    # Fishyu.exe --run-script <file.py> <output.txt>: chạy đoạn code trợ lý viết (đã được bạn duyệt), không mở giao diện
+    # FishyuHoshi.exe --run-script <file.py> <output.txt>: chạy đoạn code trợ lý viết (đã được bạn duyệt), không mở giao diện
     import script_runner
     sys.exit(script_runner.main(sys.argv[2:]))
 
@@ -31,6 +31,7 @@ import updates  # noqa: E402
 from agent import Agent  # noqa: E402
 from approve import ApprovalDialog  # noqa: E402
 from companion_page import CompanionMixin  # noqa: E402
+from calibrate_ui import CalibrateMixin  # noqa: E402
 from games_ui import GamesMixin  # noqa: E402
 from journal_ui import JournalMixin  # noqa: E402
 from voice_ui import VoiceMixin  # noqa: E402
@@ -39,7 +40,7 @@ from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
 from pet import DesktopPet  # noqa: E402
 from sprite import Gallery, Sprite  # noqa: E402
-from config import (APP_TITLE, APP_VERSION, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
+from config import (APP_TITLE, APP_VERSION, ASSISTANT_DEFAULT, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
                     OPENAI_PRESETS, Config, config_dir)
 from notify import Notifier  # noqa: E402
 from tasks import (FINAL, MODES, REGION_MODES, REPEATS, TIME_FMT, Task,  # noqa: E402
@@ -86,14 +87,14 @@ BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_pro
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
          "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
          "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
-         "voice_autosend", "memory_compact", "listen_enabled"]
+         "voice_autosend", "memory_compact", "listen_enabled", "mark_clicks", "mark_elements", "verify_drops"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
+class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin, CalibrateMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -163,8 +164,8 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         av.pack(side="left", padx=(0, 10))
         names = ttk.Frame(brand, style="Sidebar.TFrame")
         names.pack(side="left")
-        ttk.Label(names, text=self.cfg.assistant_name or APP_TITLE, style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(names, text=f"Phiên bản {APP_VERSION}",
+        ttk.Label(names, text=self.cfg.assistant_name or ASSISTANT_DEFAULT, style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(names, text=f"{APP_TITLE} · {APP_VERSION}",
                   style="SidebarMuted.TLabel").pack(anchor="w")
         self.nav = {}
         for key, icon, label in PAGES:
@@ -334,7 +335,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         for sp in self.sprites:
             sp.set_base(base)
         if hasattr(self, "lbl_char_status") and self.lbl_char_status.winfo_exists():
-            name = self.cfg.assistant_name or APP_TITLE
+            name = self.cfg.assistant_name or ASSISTANT_DEFAULT
             text = {"work": f"Đang làm: {self.agent.title if busy else ''}", "sleep": f"{name} đang ngủ gật… zZ",
                     "idle": "Sẵn sàng trò chuyện và làm việc"}[base]
             if self.chat_busy:
@@ -346,7 +347,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         def right(h):
             ttk.Button(h, text="Xoá trò chuyện", style="Ghost.TButton", command=self._clear_chat
                        ).pack(side="right")
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         self._header(page, "Trò chuyện", f"Tâm sự, hỏi han, hay nhờ {name} làm việc giúp — "
                      "cứ nói như với một người bạn.", right)
 
@@ -378,7 +379,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         sp.label.pack(pady=(6, 8))
         sp.label.bind("<Button-1>", lambda e: (self._touch(), sp.play("happy", 2.0)))
         self.sprites.append(sp)
-        ttk.Label(side, text=self.cfg.assistant_name or APP_TITLE, style="CardH2.TLabel").pack()
+        ttk.Label(side, text=self.cfg.assistant_name or ASSISTANT_DEFAULT, style="CardH2.TLabel").pack()
         self.lbl_char_status = ttk.Label(side, text="", style="CardMuted.TLabel", wraplength=200,
                                          justify="center")
         self.lbl_char_status.pack(pady=(2, 10))
@@ -461,7 +462,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         for w in cv.winfo_children():
             w.destroy()
         cv.delete("1.0", "end")
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         if not self.chat.messages:
             who = f", {self.cfg.user_name}" if self.cfg.user_name else ""
             greet = self.skin.persona.get("greeting") or (
@@ -493,7 +494,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             self._bubble(m["text"], False, kind="center")
             return
         me = m["role"] == "user"
-        who = (self.cfg.user_name or "Bạn") if me else (self.cfg.assistant_name or APP_TITLE)
+        who = (self.cfg.user_name or "Bạn") if me else (self.cfg.assistant_name or ASSISTANT_DEFAULT)
         meta = f"{who} · {m.get('time', '')[11:16]}" + ("  · kèm ảnh màn hình" if m.get("image") else "")
         t = m.get("task")
         extra = None
@@ -588,7 +589,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             if task:
                 idx = len(self.chat.messages) - 1
                 actions.insert(0, ("Giao việc này", lambda: self._assign_from_chat(idx, edit=False)))
-            self.notifier.notify("error" if error else "chat", self.cfg.assistant_name or APP_TITLE,
+            self.notifier.notify("error" if error else "chat", self.cfg.assistant_name or ASSISTANT_DEFAULT,
                                  reply[:220] + ("…" if len(reply) > 220 else ""), actions=actions,
                                  key="chat")
 
@@ -874,7 +875,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             return
         if not (self.agent and self.agent.is_alive() and self.agent.waiting_question):
             return
-        ans = simpledialog.askstring(self.cfg.assistant_name or APP_TITLE, self.agent.waiting_question,
+        ans = simpledialog.askstring(self.cfg.assistant_name or ASSISTANT_DEFAULT, self.agent.waiting_question,
                                      parent=self.root)
         if ans and ans.strip():
             self.agent.answer(ans)
@@ -1014,6 +1015,15 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
                 "1024 nhanh hơn, 1600 đọc chữ nhỏ tốt hơn.")
         self._spin(perf, 5, 0, "Giãn cách gọi API (giây)", "min_interval", 0, 60, 0.5,
                    hint="Mặc định 4,5 giây ≈ 13 lần/phút, vừa quota miễn phí của Gemini Flash.")
+        calrow = ttk.Frame(perf, style="Card.TFrame")
+        calrow.grid(row=7, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        ttk.Button(calrow, text="Kiểm tra AI bấm có chuẩn không", command=self._open_calibration).pack(side="left")
+        ttk.Label(calrow, text="AI hay bấm lệch? Bấm để đo: lỗi do máy hay do model, model có viết toạ độ kiểu "
+                  "khác không (tự chỉnh).", style="CardMuted.TLabel", wraplength=430, justify="left"
+                  ).pack(side="left", padx=(10, 0))
+        self.lbl_coord = ttk.Label(perf, text="", style="CardMuted.TLabel")
+        self.lbl_coord.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._coord_status()
 
     # ================================================================ trang Cài đặt
     def _page_settings(self, page):
@@ -1091,6 +1101,10 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._check(act, 12, "Cho trợ lý nghe âm thanh máy phát khi việc cần (bài nghe, video, ghi âm) — không bật micro",
                     "listen_enabled")
         self._spin(act, 13, 0, "  ↳ nghe tối đa mỗi lần (giây)", "listen_max_seconds", 10, 600, 10)
+        self._check(act, 14, "Đánh dấu chỗ vừa bấm lên ảnh bước sau để AI tự chỉnh nếu lệch", "mark_clicks")
+        self._check(act, 15, "Đánh số các nút / ô đọc được (UI Automation) lên ảnh cho AI", "mark_elements")
+        self._check(act, 16, "Kéo thả không ăn thì tự thử thả quanh ô đích và nhớ cách thả cho từng app / trang",
+                    "verify_drops")
 
         pt = card(body, self.theme)
         pt.outer.pack(fill="x", pady=(0, 12))
@@ -1303,7 +1317,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             for name in STRINGS:
                 if name in self.vars:
                     setattr(c, name, str(self.vars[name].get()).strip())
-            c.assistant_name = c.assistant_name or APP_TITLE
+            c.assistant_name = c.assistant_name or ASSISTANT_DEFAULT
             for name, t in self.texts.items():
                 if t.winfo_exists():
                     setattr(c, name, t.value())
@@ -1632,7 +1646,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
 
     def _on_agent_event(self, kind: str, ag: Agent, msg: str, **kw):
         task = self.tasks.get(ag.task.id) if ag.task else None
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         if kind == "step":
             self.panel.on_step(msg)
             return
@@ -1696,7 +1710,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._set_base_mood()
         self.root.after(1500, self._after_work_pet)
         title = task.title if task else ag.title
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         kind, head = {
             "done": ("success", f"Xong việc: {title}"),
             "blocked": ("warning", f"Bị kẹt: {title}"),
@@ -1816,7 +1830,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
 
     def _test_notify(self):
         self._read_from_ui(silent=True)
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         self.notifier.notify("success", "Thông báo hoạt động rồi!",
                              f"{name} sẽ báo ở chỗ trống trên màn hình như thế này.", force=True)
         self.notifier.notify("question", f"{name} hỏi bạn", "Đây là câu hỏi thử — gõ gì đó rồi bấm Gửi.",
@@ -1852,6 +1866,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._mood("wave", hold=3.0)
         self._set_base_mood()
         self._sync_pet()
+        self._migrate_shortcuts()
         self._offer_shortcut()
         self.root.after(4000, self._check_updates)
 
@@ -1892,6 +1907,30 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             return
         place = "Desktop" if where == "Desktop" else "Start Menu"
         self.notifier.notify("success", f"Đã thêm {APP_TITLE} vào {place}", lnk, force=True, sound=False)
+
+    def _migrate_shortcuts(self):
+        """3.0 đổi tên Fishyu-ED → Fishyu Hoshi: lối tắt cũ "Fishyu.lnk" (trỏ tới Fishyu.exe cũ) được thay bằng
+        "Fishyu Hoshi.lnk" trỏ tới bản đang chạy."""
+        import sys
+        if not winutil.IS_WIN or not getattr(sys, "frozen", False) or APP_TITLE == "Fishyu":
+            return
+
+        def work():
+            done = []
+            for where in ("Desktop", "Programs"):
+                if not winutil.shortcut_exists(where, "Fishyu") or winutil.shortcut_exists(where, APP_TITLE):
+                    continue
+                try:
+                    winutil.create_shortcut(where, APP_TITLE, "")
+                    os.remove(os.path.join(winutil.special_folder(where), "Fishyu.lnk"))
+                    done.append("Desktop" if where == "Desktop" else "Start Menu")
+                except OSError as e:
+                    self.log(f"Không đổi được lối tắt cũ ở {where}: {e}")
+            if done:
+                self.ui(lambda: self.notifier.notify(
+                    "success", f"Fishyu giờ là {APP_TITLE}", "Biểu tượng ở " + " và ".join(done) +
+                    " đã trỏ sang bản mới. Dữ liệu, cài đặt, trò chuyện vẫn giữ nguyên.", force=True, sound=False))
+        threading.Thread(target=work, daemon=True).start()
 
     def _offer_shortcut(self):
         """Lần đầu chạy bản exe mà chưa có biểu tượng ngoài Desktop thì gợi ý tạo."""
