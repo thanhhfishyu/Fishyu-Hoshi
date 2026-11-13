@@ -41,12 +41,6 @@ jobs:
           --collect-all uiautomation
           app.py
 
-      - name: Tải lên Artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: FishyuHoshi-windows
-          path: dist/FishyuHoshi.exe
-
       - name: Gắn exe vào Release
         if: github.event_name == 'release' || inputs.tag != ''
         shell: bash
@@ -54,3 +48,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release upload "$TAG" dist/FishyuHoshi.exe --clobber --repo "$GITHUB_REPOSITORY"
+
+      # exe đã nằm trong Release; bản ở Artifacts chỉ để dự phòng — hết dung lượng thì bỏ qua
+      - name: Tải lên Artifacts
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FishyuHoshi-windows
+          path: dist/FishyuHoshi.exe
+          retention-days: 7
