@@ -77,6 +77,10 @@ dst.addEventListener('drop', e => { e.preventDefault(); dst.textContent = e.data
 LOG = (lambda m: print(m)) if os.environ.get("FY_DEBUG") else (lambda m: None)
 
 
+def safe_print(m):
+    print(str(m).encode("ascii", "replace").decode())
+
+
 def find_id(text: str, pattern: str) -> int:
     m = re.search(r"^\[(\d+)\] [^\n]*" + re.escape(pattern), text, re.M)
     if not m:
@@ -109,10 +113,12 @@ class ScriptedAI:
 class BrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.session = br.BrowserSession(lambda: Config(), print, headless=True, profile_dir=tempfile.mkdtemp())
+        cls.session = br.BrowserSession(lambda: Config(), safe_print, headless=True, profile_dir=tempfile.mkdtemp())
         try:
             cls.session.start(timeout=120)
         except br.BrowserError as e:
+            if br.IS_WIN:      # máy Windows (cả máy CI) luôn có Edge: không mở được là lỗi thật
+                raise
             raise unittest.SkipTest(f"không mở được trình duyệt: {e}")
         wav = tone_wav()
 
@@ -267,11 +273,11 @@ class HiddenWindowTests(unittest.TestCase):
     """Trình duyệt có cửa sổ thật (như khi dùng app) phải nằm ngoài màn hình mà vẫn chạy bình thường."""
 
     def test_offscreen_window_keeps_working(self):
-        s = br.BrowserSession(lambda: Config(), print, headless=False, profile_dir=tempfile.mkdtemp())
+        s = br.BrowserSession(lambda: Config(), safe_print, headless=False, profile_dir=tempfile.mkdtemp())
         try:
             s.start(timeout=120)
-        except br.BrowserError as e:
-            self.skipTest(f"không mở được trình duyệt: {e}")
+        except br.BrowserError:
+            raise
         try:
             self.assertIn(s.hidden_how, ("offscreen", "minimized"))
             self.assertFalse(s.visible)
@@ -294,7 +300,7 @@ class HiddenWindowTests(unittest.TestCase):
             self.assertTrue(s.show(False))
             self.assertFalse(s.visible)
             self.assertGreater(len(s.snapshot().jpeg), 1000)
-            print("hidden as:", s.hidden_how, "channel:", s.channel)
+            safe_print(f"hidden as: {s.hidden_how} channel: {s.channel}")
         finally:
             s.close()
 
