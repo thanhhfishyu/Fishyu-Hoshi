@@ -1,5 +1,15 @@
 # Nhật ký thay đổi
 
+## 3.1.1
+
+### Sửa lỗi
+- **"Không mở được trình duyệt của trợ lý — Target page, context or browser has been closed"**: sau khi cửa sổ
+  trình duyệt của trợ lý bị đóng (bấm ✕ sau khi đăng nhập, hoặc trình duyệt bị tắt / lỗi), app vẫn tưởng nó còn mở nên
+  lần bấm nào sau đó cũng báo lỗi này cho tới khi tắt app. Giờ app nhận ra trình duyệt đã đóng và tự mở lại (đăng nhập
+  vẫn còn vì được lưu trong hồ sơ). Đang làm việc dở mà trình duyệt bị đóng thì trợ lý mở lại và quay về trang cũ,
+  không dừng cả việc.
+- Không mở được Edge / Chrome thì nhật ký ghi đủ chi tiết lỗi để dễ tìm nguyên nhân.
+
 ## 3.1.0 — Làm ngầm trên trình duyệt
 
 ### Mới
