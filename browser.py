@@ -33,6 +33,12 @@ class BrowserError(Exception):
     pass
 
 
+def is_closed_error(e: BaseException) -> bool:
+    """Lỗi vì trình duyệt / trang đã bị đóng (vd. bạn bấm ✕ trên cửa sổ trình duyệt của trợ lý)."""
+    return e.__class__.__name__ == "TargetClosedError" or "has been closed" in str(e) or \
+        "Browser closed" in str(e) or "Target closed" in str(e)
+
+
 class Cancelled(Exception):
     pass
 
@@ -417,6 +423,7 @@ class BrowserSession:
         self.last_used = time.time()
         self.on_change = None                     # gọi khi hiện / ẩn (để giao diện cập nhật nút)
         self._start_lock = threading.Lock()
+        self._closed = threading.Event()          # trình duyệt đã bị đóng (bấm ✕, bị tắt, bị lỗi) → mở lại khi cần
         self._to_hide: list = []                  # cửa sổ mới bật lên, chờ đưa ra ngoài màn hình
 
     def log(self, msg: str) -> None:
@@ -429,13 +436,18 @@ class BrowserSession:
     # ------------------------------------------------------------ luồng riêng
     @property
     def alive(self) -> bool:
-        return bool(self._thread and self._thread.is_alive() and self._ready.is_set() and not self._error)
+        return bool(self._thread and self._thread.is_alive() and self._ready.is_set() and not self._error
+                    and not self._closed.is_set())
 
     def start(self, timeout: float = 90) -> None:
         if self.alive:
             return
         with self._start_lock:                            # app và trợ lý có thể cùng gọi: chỉ mở một trình duyệt
+            if self._closed.is_set() and self._thread and self._thread.is_alive():
+                self._q.put(None)                         # trình duyệt cũ đã chết: dọn luồng cũ trước
+                self._thread.join(15)
             if not (self._thread and self._thread.is_alive()):
+                self._closed.clear()
                 self._ready.clear()
                 self._error = ""
                 self._thread = threading.Thread(target=self._run, name="fishyu-browser", daemon=True)
@@ -446,17 +458,36 @@ class BrowserSession:
         if not self._ready.is_set():
             raise BrowserError("trình duyệt mở quá lâu không xong")
 
-    def call(self, fn, *args, timeout: float = 120, **kwargs):
-        """Chạy fn(*args) trên luồng của trình duyệt, chờ kết quả."""
-        self.start()
-        self.last_used = time.time()
-        job = _Job(fn, args, kwargs)
-        self._q.put(job)
-        if not job.done.wait(timeout):
-            raise BrowserError("trình duyệt không phản hồi")
-        if job.error is not None:
+    def call(self, fn, *args, timeout: float = 120, reopen: bool = False, **kwargs):
+        """Chạy fn(*args) trên luồng của trình duyệt, chờ kết quả.
+        reopen=True: trình duyệt đã bị đóng thì mở lại rồi làm lại một lần (cho thao tác làm lại được an toàn)."""
+        for attempt in (0, 1):
+            self.start()
+            self.last_used = time.time()
+            job = _Job(fn, args, kwargs)
+            self._q.put(job)
+            if not job.done.wait(timeout):
+                raise BrowserError("trình duyệt không phản hồi")
+            if job.error is None:
+                return job.result
+            if is_closed_error(job.error):
+                self._mark_closed()
+                if reopen and attempt == 0:
+                    self.log("   🌐 trình duyệt của trợ lý đã bị đóng — mở lại…")
+                    continue
+                raise BrowserError("trình duyệt của trợ lý đã bị đóng (lần sau sẽ tự mở lại)") from job.error
             raise job.error
-        return job.result
+        raise BrowserError("trình duyệt của trợ lý đã bị đóng")
+
+    def _mark_closed(self) -> None:
+        if not self._closed.is_set():
+            self._closed.set()
+            was_visible, self.visible = self.visible, False
+            if was_visible and self.on_change:
+                try:
+                    self.on_change(False)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def close(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -491,7 +522,7 @@ class BrowserSession:
                         job.error = e
                     finally:
                         job.done.set()
-                    if self.ctx is None:
+                    if self.ctx is None or self._closed.is_set():
                         break
                 try:
                     if self.ctx is not None:
@@ -506,7 +537,7 @@ class BrowserSession:
             while not self._q.empty():               # việc còn chờ: báo lỗi thay vì treo
                 job = self._q.get_nowait()
                 if job is not None:
-                    job.error = BrowserError("trình duyệt đã đóng")
+                    job.error = BrowserError("trình duyệt đã đóng (Browser closed)")
                     job.done.set()
 
     # ------------------------------------------------------------ mở trình duyệt (trên luồng riêng)
@@ -547,8 +578,10 @@ class BrowserSession:
                 break
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{ch or 'chromium'}: {str(e).splitlines()[0][:120]}")
+                self.log(f"   ✗ không mở được {ch or 'chromium'}: {str(e)[:1500]}")   # đủ chi tiết để tìm lỗi
         if self.ctx is None:
             raise BrowserError("không mở được trình duyệt (" + "; ".join(errors) + ")")
+        self.ctx.on("close", lambda _ctx: self._mark_closed())   # bạn bấm ✕ trên cửa sổ, trình duyệt bị tắt…
         self.ctx.add_init_script(AUDIO_HOOK_JS)
         self.ctx.set_default_timeout(15000)
         self.ctx.on("page", self._on_new_page)
@@ -616,7 +649,7 @@ class BrowserSession:
 
     def show(self, on: bool = True) -> bool:
         """Kéo cửa sổ trình duyệt của AI vào giữa màn hình (để bạn đăng nhập, gõ captcha…) hoặc đưa ra lại."""
-        return self.call(self._show, on, timeout=30)
+        return self.call(self._show, on, timeout=60, reopen=True)
 
     # ------------------------------------------------------------ trang & ảnh chụp (trên luồng riêng)
     def _active(self):
@@ -710,7 +743,7 @@ class BrowserSession:
                         pages.index(page) if page in pages else 0, elements, scroll)
 
     def snapshot(self, with_elements: bool = True) -> Snapshot:
-        return self.call(self._snapshot, with_elements, timeout=60)
+        return self.call(self._snapshot, with_elements, timeout=60, reopen=True)
 
     def _locator(self, page, el: Element):
         frames = self._frames(page)
@@ -747,7 +780,7 @@ class BrowserSession:
         return page.url
 
     def goto(self, url: str) -> str:
-        return self.call(self._goto, url, timeout=60)
+        return self.call(self._goto, url, timeout=60, reopen=True)
 
     # ------------------------------------------------------------ âm thanh (trên luồng riêng)
     def _record(self, max_seconds: float, silence_after: float, wait_start: float, threshold: float,
