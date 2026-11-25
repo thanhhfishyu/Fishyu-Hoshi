@@ -1,5 +1,34 @@
 # Nhật ký thay đổi
 
+## 3.1.0 — Làm ngầm trên trình duyệt
+
+### Mới
+- **Chế độ "Trình duyệt ngầm"** cho việc trên web: trợ lý làm trong một trình duyệt riêng (Edge có sẵn trên Windows,
+  hoặc Chrome) nằm ngoài màn hình, **không dùng chuột / bàn phím thật** — bạn vẫn dùng máy bình thường (edit video,
+  chơi game…), nhân vật nổi vẫn ở lại chơi.
+  - Trợ lý thấy ảnh chụp thẳng từ trang (không bị cửa sổ khác che) và danh sách nút / ô nhập / mục chọn / mục kéo thả
+    trên trang (kể cả trong iframe), có số id vẽ lên ảnh; thao tác theo id: bấm, gõ (điền đúng từng chữ tiếng Việt,
+    không qua bộ gõ), chọn trong danh sách, kéo thả, cuộn, phím, mở địa chỉ, quay lại, chuyển tab; tab mới mở ra thì tự
+    làm ở đó; `read_page` đọc chữ cả trang.
+  - Kéo thả vào ô nhỏ: tự thử thả quanh đích và nhớ chỗ lệch theo trang (như 3.0).
+  - Nghe: trình duyệt của trợ lý tắt tiếng với bạn; app thu tiếng ngay trong trang (thẻ audio / video, Web Audio) rồi
+    chép lời; file âm thanh ở tên miền khác (trình duyệt chặn thu) thì tải thẳng file về chép lời.
+  - Đăng nhập, captcha, mã xác minh: trợ lý hỏi bạn và cửa sổ trình duyệt tự hiện giữa màn hình; trả lời xong là lui
+    về ngầm. Không bao giờ gõ vào ô mật khẩu; chặn các phím đóng cửa sổ / công cụ nhà phát triển.
+  - Trình duyệt chạy ngầm không bị "làm chậm khi nằm nền" (video, đồng hồ đếm giờ trên trang chạy bình thường).
+- Giao việc: chế độ **Trình duyệt ngầm** + ô **Trang web** (địa chỉ bắt đầu) + nút mở trình duyệt để đăng nhập trước.
+  Trò chuyện: trợ lý tự đề xuất chế độ này cho việc trên web.
+- Bảng theo dõi: ảnh trang trợ lý đang làm (cập nhật mỗi bước), nút **🌐 Xem / Ẩn** trình duyệt.
+- Cài đặt → **Trình duyệt của trợ lý**: mở để đăng nhập / xem, ẩn, đóng, mở thư mục dữ liệu; chọn Edge / Chrome; tắt
+  tiếng; rảnh bao lâu thì tự đóng cho nhẹ máy (mặc định 20 phút).
+- Xong việc ngầm: chỉ báo bằng thông báo nổi và tin nhắn trong trò chuyện, không bật cửa sổ app lên che việc bạn đang
+  làm.
+
+### Lưu ý
+- `FishyuHoshi.exe` nặng hơn (~+35 MB) vì có thêm thư viện điều khiển trình duyệt (Playwright). Không tải thêm trình
+  duyệt nào — dùng Edge / Chrome đã có trên máy.
+- Hồ sơ trình duyệt của trợ lý nằm ở `%APPDATA%\AutoStudy\browser` — tách biệt với trình duyệt của bạn.
+
 ## 3.0.0 — Fishyu Hoshi
 
 ### Đổi tên
