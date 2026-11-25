@@ -25,7 +25,7 @@
   làm.
 
 ### Lưu ý
-- `FishyuHoshi.exe` nặng hơn (~+35 MB) vì có thêm thư viện điều khiển trình duyệt (Playwright). Không tải thêm trình
+- `FishyuHoshi.exe` nặng hơn (khoảng +40 MB) vì có thêm thư viện điều khiển trình duyệt (Playwright). Không tải thêm trình
   duyệt nào — dùng Edge / Chrome đã có trên máy.
 - Hồ sơ trình duyệt của trợ lý nằm ở `%APPDATA%\AutoStudy\browser` — tách biệt với trình duyệt của bạn.
 
