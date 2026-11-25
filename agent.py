@@ -853,8 +853,15 @@ class Agent(threading.Thread):
                     self.log("   → " + desc.split("\n", 1)[0][:200])
                 except (Stopped, br.Cancelled):
                     raise Stopped()
-                except br.BrowserError:
-                    raise
+                except br.BrowserError as e:
+                    if web.s.alive:            # lỗi khác của trình duyệt: không làm tiếp được
+                        raise
+                    # trình duyệt bị đóng giữa chừng (vd. bạn bấm ✕): bước sau tự mở lại, AI quay lại trang cũ
+                    last = web.snap.url if web.snap else ""
+                    results.append(f"FAILED {typ}: the browser window was closed ({str(e)[:80]}); it will be "
+                                   f"reopened on a blank page — use goto to return to {last or 'the page'}")
+                    self.log("   ✗ trình duyệt của trợ lý bị đóng giữa chừng — sẽ mở lại")
+                    break
                 except Exception as e:  # noqa: BLE001 — một thao tác lỗi không làm hỏng cả bước
                     msg = str(e).splitlines()[0][:200] if str(e) else e.__class__.__name__
                     results.append(f"FAILED {typ}: {msg}")

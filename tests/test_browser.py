@@ -260,6 +260,29 @@ class BrowserTests(unittest.TestCase):
         self.assertIn("USER ANSWER: xong", ai.prompts[2])
         self.assertEqual(self.page_eval("document.getElementById('p').value"), "")
 
+    def test_reopens_after_user_closes_the_browser(self):
+        """Bạn bấm ✕ trên cửa sổ trình duyệt của trợ lý → lần sau tự mở lại, không kẹt lỗi
+        "Target page, context or browser has been closed"."""
+        s = br.BrowserSession(lambda: Config(), safe_print, headless=True, profile_dir=tempfile.mkdtemp())
+        try:
+            s.start(timeout=120)
+            s.call(lambda: s._active().set_content("<p>trước</p>"))
+
+            def user_closes():
+                s.ctx.new_cdp_session(s._active()).send("Browser.close")
+            try:
+                s.call(user_closes)
+            except Exception:  # noqa: BLE001 — đóng giữa lúc đang gọi
+                pass
+            time.sleep(1)
+            snap = s.snapshot()                          # tự mở lại
+            self.assertTrue(snap.jpeg.startswith(b"\xff\xd8"))
+            self.assertTrue(s.alive)
+            s.call(lambda: s._active().set_content("<button>Sau khi mở lại</button>"))
+            self.assertEqual([e.name for e in s.snapshot().elements], ["Sau khi mở lại"])
+        finally:
+            s.close()
+
     def test_blocked_keys(self):
         self.assertEqual(br.to_pw_key("ctrl+a"), "Control+a")
         self.assertEqual(br.to_pw_key("Enter"), "Enter")
