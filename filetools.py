@@ -251,6 +251,15 @@ def script_command(script: str, out: str) -> list[str]:
     return [sys.executable, "-X", "utf8", runner, script, out]
 
 
+def _kill(p: subprocess.Popen) -> None:
+    """Dừng đoạn code; máy bận thì tiến trình có thể tắt chậm — không coi đó là lỗi."""
+    try:
+        p.kill()
+        p.wait(20)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def run_script(code: str, cwd: str, timeout: int = 60, stop_event=None) -> tuple[str, int | None, bool]:
     """(kết quả in ra, mã thoát, có bị quá giờ không). Cancelled nếu bấm Dừng."""
     folder = os.path.join(config_dir(), "scripts")
@@ -268,12 +277,10 @@ def run_script(code: str, cwd: str, timeout: int = 60, stop_event=None) -> tuple
     try:
         while p.poll() is None:
             if stop_event is not None and stop_event.is_set():
-                p.kill()
-                p.wait(5)
+                _kill(p)
                 raise Cancelled()
             if time.time() - t0 > timeout:
-                p.kill()
-                p.wait(5)
+                _kill(p)
                 timed_out = True
                 break
             time.sleep(0.1)
