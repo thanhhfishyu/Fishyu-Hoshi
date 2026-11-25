@@ -12,7 +12,7 @@ APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên 
 APP_TITLE = "Fishyu Hoshi"      # tên app (3.0: Fishyu-ED → Fishyu Hoshi)
 ASSISTANT_DEFAULT = "Fishyu"    # tên mặc định của nhân vật trợ lý (bạn đổi được ở Cài đặt)
 EXE_NAME = "FishyuHoshi.exe"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -109,6 +109,10 @@ class Config:
     mark_elements: bool = True          # Việc chung: đánh số phần tử giao diện lên ảnh (khớp với danh sách id)
     verify_drops: bool = True           # thả không ăn thì tự thử quanh ô đích và nhớ chỗ lệch cho app / trang đó
     coord_modes: dict = field(default_factory=dict)  # model → cách viết toạ độ đo được ("swap" / "pixels")
+    # ---- 3.1: trình duyệt ngầm
+    browser_channel: str = "auto"       # "auto" (Edge → Chrome) | "msedge" | "chrome"
+    browser_mute: bool = True           # tắt tiếng trình duyệt của trợ lý với bạn
+    browser_idle_minutes: int = 20      # rảnh bao lâu thì đóng trình duyệt cho nhẹ máy
 
     # ---- 2.2: nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không

@@ -45,7 +45,7 @@ def _noop(*_a, **_k):
 
 class Agent(threading.Thread):
     def __init__(self, cfg, log, on_finish=None, *, task=None, region=None, on_event=None,
-                 input_busy: threading.Event | None = None, memory: str = ""):
+                 input_busy: threading.Event | None = None, memory: str = "", browser=None):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.log = log
@@ -55,6 +55,8 @@ class Agent(threading.Thread):
         self.mode = getattr(task, "mode", "study") or "study"
         r = region or cfg.region
         self.region = tuple(r) if r else None     # chế độ "tools" không cần vùng màn hình
+        if self.mode == "browser":
+            self.region = None                    # trình duyệt ngầm: không làm trên màn hình
         self.input_busy = input_busy or threading.Event()
         self.stop_event = threading.Event()
         self.pause_event = threading.Event()     # bật = tạm dừng giữa hai bước
@@ -68,6 +70,9 @@ class Agent(threading.Thread):
         self.fatal = False                         # dừng vì lỗi kết nối AI (key / model / hạn mức)
         self.ex = None
         self.ws = None
+        self.browser = browser                     # 3.1: phiên trình duyệt ngầm dùng chung (chế độ "browser")
+        self._own_browser = False
+        self.web = None
         self.listened = False
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
         self._elements_text = ""
@@ -163,6 +168,11 @@ class Agent(threading.Thread):
         except Exception as e:  # noqa: BLE001 — báo mọi lỗi lên giao diện
             status, reason = "failed", f"lỗi: {e}"
         finally:
+            if self._own_browser and self.browser is not None:
+                try:
+                    self.browser.close()
+                except Exception:  # noqa: BLE001
+                    pass
             self.outcome = (status, reason)
             u = getattr(self.client, "usage", None)
             if u and u["calls"]:
@@ -189,6 +199,28 @@ class Agent(threading.Thread):
                 return "failed", str(e)
             self.log(f"▶ Bắt đầu [làm với file] {self.title} — thư mục {self.ws.root}, model {cfg.model}")
             loop = self._loop_tools
+        elif self.mode == "browser":
+            import browser as br
+            import webact
+            if self.browser is None:
+                self.browser = br.BrowserSession(lambda: cfg, self.log)
+                self._own_browser = True
+            try:
+                self.browser.start()
+            except br.BrowserError as e:
+                return "failed", f"không mở được trình duyệt của trợ lý: {e}"
+            mem = None
+            if getattr(cfg, "verify_drops", True):
+                try:
+                    import dragmem
+                    mem = dragmem.DragMemory()
+                except Exception:  # noqa: BLE001
+                    mem = None
+            self.web = webact.WebExecutor(self.browser, self.log, self.stop_event, mem,
+                                          cfg.coord_mode() if hasattr(cfg, "coord_mode") else "normal",
+                                          fast=cfg.fast_mode)
+            self.log(f"▶ Bắt đầu [trình duyệt ngầm] {self.title} — {self.browser.channel}, model {cfg.model}")
+            loop = self._loop_browser
         else:
             self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
                                fast=cfg.fast_mode, input_busy=self.input_busy,
@@ -330,7 +362,7 @@ class Agent(threading.Thread):
                 results.append(f"FAILED {a.get('type')}: {e}")
                 self.log(f"   ✗ {a.get('type')}: {e}")
             ex._sleep(ex.rng.uniform(*((0.1, 0.25) if cfg.fast_mode else (0.35, 0.8))))
-        notes = getattr(ex, "notes", None)
+        notes = getattr(ex, "notes", None) if ex is not None else None
         if notes:
             results.extend(notes)
             ex.notes = []
@@ -595,6 +627,247 @@ class Agent(threading.Thread):
             history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
                            f"actions={' | '.join(results) or 'none'}")
 
+            report = str(data.get("report") or "").strip()
+            if status == "done":
+                raise Finished("done", report or thought or "Đã làm xong.")
+            if status == "blocked":
+                blocked_streak += 1
+                if blocked_streak >= 3:
+                    raise Finished("blocked", report or thought or "Không làm tiếp được.")
+            else:
+                blocked_streak = 0
+        return "stopped", f"đạt giới hạn {self.max_steps} bước mà chưa xong"
+
+    # ------------------------------------------------------------------ trình duyệt ngầm (3.1)
+    def _prepare_web_image(self, snap) -> tuple[bytes, object, str]:
+        """Ảnh trang gửi AI (vòng đỏ chỗ vừa bấm, số id phần tử) + lời giải thích."""
+        import io
+
+        from PIL import Image
+        cfg, web = self.cfg, self.web
+        img = Image.open(io.BytesIO(snap.jpeg)).convert("RGB")
+        marks = []
+        if getattr(cfg, "mark_clicks", True):
+            n = 0
+            for kind, x, y in web.marks[-6:]:
+                if kind == "click":
+                    n += 1
+                marks.append((str(n) if kind == "click" else kind, x, y))
+        web.marks = []
+        tags = []
+        if getattr(cfg, "mark_elements", True):
+            for e in snap.elements:
+                x, y, w, h = e.rect
+                tags.append((e.id, (x, y, x + w, y + h)))
+        jpeg, size = capture.prepare_ex(img, cfg.image_max_width, cfg.draw_grid, marks, tags)
+        web.image_size = size
+        lines = [f"Screenshot size: {size[0]}x{size[1]} px. Coordinates (only for things without an id) use the "
+                 "0-1000 scale, NOT pixels; x first."]
+        if marks:
+            lines.append("RED RINGS (drawn by the app) show where your previous step's clicks landed, numbered in "
+                         "order (\"from\"/\"to\" = a drag).")
+        if tags:
+            lines.append("YELLOW NUMBER TAGS (drawn by the app) are the element ids from the list.")
+        return jpeg, img, "\n" + "\n".join(lines)
+
+    def _browser_user_text(self, snap, changed: bool, history) -> str:
+        import browser as br
+        t = self.task
+        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip()]
+        if self.answers:
+            lines.append("Questions you asked and the user's answers (always follow these):")
+            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
+        if self.memory.strip():
+            lines.append("What you know about the user (preferences to respect while working):")
+            lines.append(self.memory.strip())
+        lines.append(f"PAGE: {snap.title[:120]} — {snap.url[:300]}" + (f" ({snap.scroll})" if snap.scroll else ""))
+        if len(snap.tabs) > 1:
+            lines.append("Tabs: " + " | ".join(f"[{i}]{'*' if i == snap.active_tab else ''} {x}"
+                                              for i, x in enumerate(snap.tabs)))
+        if snap.elements:
+            lines.append("Elements on the page (act on them by id):")
+            lines.append(br.describe(snap.elements, snap.size))
+        else:
+            lines.append("Elements on the page: (none found — use coordinates or read_page)")
+        lines += [f"Step #{self.step} of at most {self.max_steps}.",
+                  f"Page changed since your last actions: {'yes' if changed else 'NO'}.",
+                  "Step log (oldest first):"]
+        lines.extend(history or ["(empty — this is the first step)"])
+        return "\n".join(lines)
+
+    def _web_listen(self, a: dict) -> str:
+        import browser as br
+        import listen
+        import voice
+        cfg, web = self.cfg, self.web
+        if not self._listening_on():
+            return "FAILED listen: listening is turned off in settings — use subtitles or ask the user"
+        cap = int(getattr(cfg, "listen_max_seconds", 180) or 180)
+        try:
+            secs = max(3, min(int(float(a.get("seconds") or 90)), cap))
+        except (TypeError, ValueError):
+            secs = min(90, cap)
+        target = None
+        if a.get("id") is not None or a.get("x") is not None:
+            try:
+                target = web._point(a)
+            except (ValueError, OutOfRegion) as e:
+                return f"FAILED listen: {e}"
+
+        def play():
+            web._w_click(target[2], target[0], target[1])
+            web.marks.append(("click", target[0], target[1]))
+        self.log(f"   ♪ nghe âm thanh trong trình duyệt (tối đa {secs}s)…")
+        self._event("listening_web", f"tối đa {secs} giây")
+        try:
+            res = self.browser.call(self.browser._record, secs, listen.SILENCE_AFTER, listen.WAIT_START, 0.003,
+                                    play if target else None, self.stop_event, timeout=secs + 60)
+        except br.Cancelled:
+            raise Stopped()
+        except Exception as e:  # noqa: BLE001
+            self.log(f"   ✗ listen: {e}")
+            return f"FAILED listen: {str(e)[:200]}"
+        note = ""
+        if res.note == "already playing" and target:
+            note = " (audio was ALREADY playing, so the play button was NOT clicked — that would have paused it)"
+        if not res.heard:
+            self.log(f"   ♪ không nghe thấy gì trong trình duyệt (độ to lớn nhất {res.peak:.4f})")
+            return ("listen: NOTHING was heard from this browser in " f"{listen.WAIT_START:.0f} s" + note +
+                    (f" ({res.note})" if res.note and res.note != "already playing" else "") +
+                    ". Maybe the audio did not start (check whether the player now shows a play ▶ icon), "
+                    "it is muted in the player, or it already finished.")
+        try:
+            if res.file:
+                text = voice.transcribe(cfg, res.file, timeout=240, filename=res.filename or "audio.mp3",
+                                        task="listen")
+                got = "the audio file (downloaded directly)"
+            else:
+                wav, _ = listen.to_wav(res.pcm, 16000, 1)
+                text = voice.transcribe(cfg, wav, timeout=180, filename="listen.wav", task="listen")
+                got = f"{res.seconds:.0f}s of audio"
+        except Exception as e:  # noqa: BLE001
+            self.log(f"   ✗ không chuyển được âm thanh thành chữ: {e}")
+            return f"FAILED listen: heard audio but could not transcribe it: {str(e)[:200]}"
+        if not text.strip():
+            return (f"listen ({got}){note}: sound WAS captured but the transcript came back empty — it may be "
+                    "music or sound without speech, or the AI provider cannot transcribe audio.")
+        why = {"silence": ", the audio finished", "max": f", reached the {secs}s limit — it may continue"}.get(
+            res.reason, "")
+        self.log(f"   ♪ nghe được ({got}): {text[:160]}")
+        self._event("listened", text[:200])
+        return f"listen ({got}{why}){note}: TRANSCRIPT: {text[:3500]}"
+
+    def _loop_browser(self, note: str) -> tuple[str, str]:
+        import io
+
+        from PIL import Image
+
+        import browser as br
+        from prompts import browser_prompt
+        cfg, web = self.cfg, self.web
+        system = browser_prompt(cfg.assistant_name, cfg.user_name, int(getattr(cfg, "listen_max_seconds", 180)))
+        history: deque[str] = deque(maxlen=16)
+        if note:
+            history.append(note)
+        url = (getattr(self.task, "url", "") or "").strip()
+        if url and self.step == 0:
+            try:
+                got = web.s.goto(url)
+                self.log(f"   🌐 mở {got}")
+            except Exception as e:  # noqa: BLE001
+                history.append(f"(could not open the start page {url}: {str(e)[:150]})")
+        prev_thumb = None
+        unchanged_streak = 0
+        blocked_streak = 0
+        while self.step < self.max_steps:
+            if self.stop_event.is_set():
+                raise Stopped()
+            self._wait_if_paused()
+            self.step += 1
+            try:
+                snap = web.observe()
+            except br.BrowserError:
+                raise
+            except Exception as e:  # noqa: BLE001 — trang đang chuyển: thử lại bước sau
+                self.log(f"   (chưa chụp được trang: {str(e)[:120]})")
+                self._sleep(1.5)
+                continue
+            raw = Image.open(io.BytesIO(snap.jpeg)).convert("RGB")
+            th = capture.thumb(raw)
+            changed = capture.changed(prev_thumb, th)
+            unchanged_streak = 0 if changed else unchanged_streak + 1
+            prev_thumb = th
+            if unchanged_streak >= 6:
+                raise Stuck("trang không đổi sau 6 bước")
+            self._event("frame", "", jpeg=snap.jpeg)
+            jpeg, _img, extra = self._prepare_web_image(snap)
+            user_text = self._browser_user_text(snap, changed, list(history)) + extra
+            wait = cfg.min_interval - (time.time() - self.last_call)
+            if wait > 0:
+                self._sleep(wait)
+            self.last_call = time.time()
+            t0 = time.time()
+            try:
+                data = extract_json(complete_with_retry(self.client, system, user_text, jpeg, self.stop_event,
+                                                        self.log))
+            except QuotaError:
+                raise
+            except LLMError as e:
+                if self.stop_event.is_set():
+                    raise Stopped()
+                self.log(f"⚠ {e}")
+                history.append(f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})")
+                continue
+            thought = str(data.get("thought", "")).strip()
+            status = str(data.get("status", "working")).strip().lower()
+            if status not in GENERAL_STATUS:
+                status = {"all_done": "done", "next_clicked": "working"}.get(status, "working")
+            self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            self._event("step", thought, step=self.step, status=status)
+
+            if status == "need_user":
+                question = str(data.get("question") or thought or "Mình cần bạn giúp một chút.").strip()
+                show = bool(data.get("show_browser"))
+                if show:
+                    self._event("browser_show", question)
+                ans = self._ask(question)
+                if show:
+                    self._event("browser_hide", "")
+                history.append(f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}")
+                prev_thumb, unchanged_streak, blocked_streak = None, 0, 0
+                continue
+
+            self._wait_if_paused()
+            results = []
+            acts = [a for a in (data.get("actions") or []) if isinstance(a, dict)][:6]
+            listened = False
+            for a in acts:
+                typ = str(a.get("type", "")).strip().lower()
+                if typ == "listen":
+                    results.append(self._web_listen(a))
+                    listened = True
+                    break
+                try:
+                    desc = web.run(a)
+                    results.append("ok: " + desc)
+                    self.log("   → " + desc.split("\n", 1)[0][:200])
+                except (Stopped, br.Cancelled):
+                    raise Stopped()
+                except br.BrowserError:
+                    raise
+                except Exception as e:  # noqa: BLE001 — một thao tác lỗi không làm hỏng cả bước
+                    msg = str(e).splitlines()[0][:200] if str(e) else e.__class__.__name__
+                    results.append(f"FAILED {typ}: {msg}")
+                    self.log(f"   ✗ {typ}: {msg}")
+                if web.navigated:          # đã sang trang / tab khác: nhìn lại trước khi làm tiếp
+                    break
+            if web.notes:
+                results.extend(web.notes)
+                web.notes = []
+            if listened:
+                prev_thumb, unchanged_streak = None, 0
+            history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
+                           f"actions={' | '.join(r[:4000] for r in results) or 'none'}")
             report = str(data.get("report") or "").strip()
             if status == "done":
                 raise Finished("done", report or thought or "Đã làm xong.")
