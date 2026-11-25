@@ -4,6 +4,17 @@ Fishyu Hoshi (trước đây là **Fishyu-ED**, và trước nữa là **AutoStu
 một vùng bạn chọn rồi click, kéo thả, gõ phím như người thật) hoặc **thẳng trên file** trong một thư mục — và là
 **người bạn đồng hành** luôn ở cạnh: để ý bạn làm việc bao lâu, nhắc nghỉ, hỏi thăm, cùng bạn tập trung.
 
+**Mới ở bản 3.1 — làm ngầm trên trình duyệt**
+- Chế độ **Trình duyệt ngầm**: việc trên web (bài học, bài kiểm tra, form, Gmail, tra cứu…) chạy trong một trình
+  duyệt **riêng** của trợ lý (Edge / Chrome có sẵn trên máy) nằm ngoài màn hình. Trợ lý **không đụng chuột, bàn phím**
+  — bạn cứ edit video, chơi game, làm việc khác.
+- Trợ lý bấm / gõ / chọn / kéo thả **theo đúng phần tử trên trang** (số id vẽ lên ảnh) nên chính xác hơn nhìn màn hình;
+  gõ tiếng Việt có dấu đúng từng chữ, không dính bộ gõ; tự theo tab mới; đọc được chữ cả trang.
+- Nghe ngầm: trình duyệt của trợ lý bị tắt tiếng với bạn; khi cần nghe, app thu tiếng ngay trong trang (hoặc tải
+  thẳng file âm thanh) — không lẫn với âm thanh bạn đang dùng.
+- Cần đăng nhập / captcha thì cửa sổ trình duyệt tự hiện ra cho bạn làm, xong lại lui về ngầm. Đăng nhập được nhớ.
+- Bảng theo dõi có ảnh trang trợ lý đang làm và nút **🌐 Xem** để kéo trình duyệt ra màn hình bất cứ lúc nào.
+
 **Mới ở bản 3.0 — Fishyu Hoshi**
 - **Đổi tên** thành Fishyu Hoshi (file `FishyuHoshi.exe`, icon có thêm ngôi sao). Dữ liệu, cài đặt, trò chuyện của
   bản cũ giữ nguyên; biểu tượng cũ ngoài Desktop / Start Menu tự trỏ sang bản mới. Chú cá trợ lý vẫn tên Fishyu.
@@ -134,12 +145,17 @@ Bản 1.x (AutoStudy) vẫn được giữ nguyên ở nhánh [`v1`](../../tree/
 
 | Chế độ | Dùng khi | Cách làm |
 |---|---|---|
+| **Trình duyệt ngầm** | việc trên web: bài học / bài kiểm tra online, form, Gmail, tra cứu, mạng xã hội… | trình duyệt riêng chạy nền, thao tác theo phần tử trên trang — **không đụng chuột / bàn phím**, bạn vẫn dùng máy |
 | **Việc chung** | việc trong một app trên màn hình: điền form, trả lời tin nhắn, soạn thư, click lặp lại… | nhìn vùng màn hình + đọc cấu trúc giao diện, dùng chuột / bàn phím |
 | **Làm với file** | việc với file trong một thư mục: tổng hợp Excel, viết báo cáo từ số liệu, sửa hàng loạt văn bản, đổi tên / sắp xếp file… | đọc file, sửa file, chạy Python — **hỏi duyệt từng thay đổi**, tự sao lưu |
 | **Tự học** | bài học, bài kiểm tra trực tuyến | như bản 1.x |
 
-Việc với file mà dùng được **Làm với file** thì nên chọn nó: nhanh, chính xác từng con số, không đụng tới chuột,
-nhân vật nổi vẫn ở lại chơi cùng bạn trong lúc trợ lý làm.
+Việc trên web thì nên chọn **Trình duyệt ngầm**; việc với file thì **Làm với file**: cả hai nhanh, chính xác, không
+đụng tới chuột, nhân vật nổi vẫn ở lại chơi cùng bạn trong lúc trợ lý làm.
+
+**Trình duyệt ngầm — lần đầu dùng:** Cài đặt → *Trình duyệt của trợ lý* → **Mở để đăng nhập / xem**, đăng nhập các
+trang cần dùng (Azota, Google…) rồi bấm **Ẩn đi**. Từ đó, khi giao việc chọn *Trình duyệt ngầm* và dán địa chỉ trang bắt
+đầu. Hồ sơ trình duyệt này tách biệt với Edge / Chrome bạn đang dùng.
 
 ### Viết yêu cầu sao cho trợ lý làm tốt
 
@@ -237,10 +253,14 @@ Mọi thứ lưu trên máy, trong `%APPDATA%\AutoStudy\` (giữ tên cũ để 
 `memory.json` (những gì trợ lý nhớ về bạn; `memory.bak.json` là bản trước lần gộp gần nhất), `journal.json`
 (nhật ký ký ức), `chat_archive\` (tin nhắn gốc đã nén), `farm.json` (nông trại), `skins\` (gói nhân vật đã cài),
 `log.txt` (nhật ký; bản cũ ở `log.old.txt`), `drag_tips.json` (chỗ thả lệch đã học cho từng app / trang),
+`browser\` (hồ sơ trình duyệt của trợ lý: cookie, đăng nhập, lịch sử của các trang trợ lý mở — xoá thư mục này là đăng
+xuất hết),
 `companion.json` (chỉ số nhân vật, số lượt tập trung), `activity.json` (thời gian dùng từng chương trình / cửa sổ,
 giữ 14 ngày), `backups\` (bản sao lưu của chế độ Làm với file), `scripts\` (các đoạn code đã chạy, giữ 60 đoạn gần
 nhất), `voice\` (âm thanh tạm).
 Khi bật, tên các cửa sổ đang mở được gửi kèm cho AI lúc làm Việc chung (tắt trong Cài đặt).
+Ở chế độ Trình duyệt ngầm, AI chỉ thấy trang trong trình duyệt riêng của nó (ảnh trang, danh sách nút / ô, địa chỉ,
+tên các tab) — không thấy màn hình hay cửa sổ khác của bạn. Ô mật khẩu không bao giờ được đọc hay gõ vào.
 Ở chế độ Chill, nhân vật nổi chỉ biết **lúc** bạn gõ phím để quay xuống nhìn bàn phím — không ghi lại phím nào,
 không gửi đi đâu; tắt được trong Cài đặt. Ảnh màn hình chỉ gửi cho nhà cung cấp AI bạn chọn, không lưu lại.
 Phần Đồng hành chỉ ghi **tên cửa sổ và thời gian** (không chụp màn hình, không ghi phím; cửa sổ ẩn danh và cửa sổ
