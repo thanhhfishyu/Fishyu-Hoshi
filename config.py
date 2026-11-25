@@ -12,7 +12,7 @@ APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên 
 APP_TITLE = "Fishyu Hoshi"      # tên app (3.0: Fishyu-ED → Fishyu Hoshi)
 ASSISTANT_DEFAULT = "Fishyu"    # tên mặc định của nhân vật trợ lý (bạn đổi được ở Cài đặt)
 EXE_NAME = "FishyuHoshi.exe"
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
