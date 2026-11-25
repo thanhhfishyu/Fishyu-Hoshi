@@ -64,6 +64,11 @@ class LivePanel:
                                   justify="left", anchor="w", wraplength=self.WIDTH - 50, padx=10, pady=8)
         self.l_thought.pack(fill="x", pady=(10, 0))
 
+        # 3.1: xem trực tiếp trang trợ lý đang làm trong trình duyệt ngầm (bấm để hiện / ẩn trình duyệt)
+        self.preview = tk.Label(body, bg=c["log_bg"], cursor="hand2", bd=0)
+        self.preview.bind("<Button-1>", lambda e: self._toggle_browser())
+        self._preview_img = None
+
         self.log = tk.Text(body, height=6, wrap="word", font=f["small"], bg=c["log_bg"], fg=c["muted"],
                            relief="flat", bd=0, highlightthickness=0, padx=8, pady=6, state="disabled",
                            cursor="arrow")
@@ -83,6 +88,8 @@ class LivePanel:
         self.b_more.pack(side="right")
         self.b_open = self._btn(row, "Mở app", self._open_app, ghost=True)
         self.b_open.pack(side="right", padx=4)
+        self.b_web = self._btn(row, "🌐 Xem", self._toggle_browser, ghost=True)
+        self._web_visible = False
 
     def _btn(self, parent, text, cmd, danger=False, ghost=False):
         c, f = self.app.theme.c, self.app.theme.fonts
@@ -184,6 +191,21 @@ class LivePanel:
         self.log.configure(state="disabled")
         self.sprite.set_base("work")
         self.sprite.play("work", hold=None)
+        web = getattr(agent, "mode", "") == "browser"
+        if web:
+            self.l_who.configure(text=f"{name} đang làm ngầm trên web")
+            self.l_thought.configure(text="Đang mở trình duyệt riêng của mình — bạn cứ dùng máy bình thường nhé.")
+            self.preview.configure(image="", text="")
+            self._preview_img = None
+            self.preview.pack(fill="x", pady=(8, 0), after=self.l_thought)
+            self.b_open.pack_forget()            # chật hàng nút: "Mở app" nhường chỗ cho "Xem trình duyệt"
+            self.b_web.pack(side="right", padx=4)
+            self.set_browser_visible(bool(getattr(getattr(agent, "browser", None), "visible", False)))
+        else:
+            self.preview.pack_forget()
+            self.b_web.pack_forget()
+            if not self.b_open.winfo_manager():
+                self.b_open.pack(side="right", padx=4)
         for b in (self.b_pause, self.b_stop):
             b.pack_forget()
         self.b_pause.configure(text="⏸ Tạm dừng")
@@ -227,6 +249,31 @@ class LivePanel:
         if self.win and self.win.winfo_exists() and thought:
             self.l_thought.configure(text=thought if len(thought) <= 260 else thought[:257] + "…")
             self._fit()
+
+    def on_frame(self, jpeg: bytes):
+        """Ảnh mới nhất của trang trợ lý đang làm (trình duyệt ngầm)."""
+        if not (self.win and self.win.winfo_exists() and jpeg and self.preview.winfo_ismapped()):
+            return
+        try:
+            import io
+
+            from PIL import Image, ImageTk
+            im = Image.open(io.BytesIO(jpeg))
+            w = self.WIDTH - 26
+            im = im.resize((w, max(1, round(im.height * w / im.width))), Image.LANCZOS)
+            self._preview_img = ImageTk.PhotoImage(im)
+            self.preview.configure(image=self._preview_img)
+            self._fit()
+        except Exception:  # noqa: BLE001 — ảnh hỏng thì bỏ qua
+            pass
+
+    def set_browser_visible(self, on: bool):
+        self._web_visible = on
+        if self.win and self.win.winfo_exists():
+            self.b_web.configure(text="🌐 Ẩn" if on else "🌐 Xem")
+
+    def _toggle_browser(self):
+        self.app._browser_show(not self._web_visible)
 
     def on_lines(self, lines: list[str]):
         if not (self.win and self.win.winfo_exists() and self.agent):
