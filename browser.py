@@ -401,7 +401,7 @@ class BrowserSession:
     def __init__(self, get_cfg, log=None, headless: bool | None = None, profile_dir: str | None = None,
                  channel: str | None = None):
         self.get_cfg = get_cfg
-        self.log = log or (lambda m: None)
+        self._log_fn = log or (lambda m: None)
         self.headless = headless
         self.profile_root = profile_dir or os.path.join(config_dir(), "browser")
         self.channel_pref = channel
@@ -418,6 +418,13 @@ class BrowserSession:
         self.on_change = None                     # gọi khi hiện / ẩn (để giao diện cập nhật nút)
         self._start_lock = threading.Lock()
         self._to_hide: list = []                  # cửa sổ mới bật lên, chờ đưa ra ngoài màn hình
+
+    def log(self, msg: str) -> None:
+        """Ghi nhật ký; lỗi khi ghi (vd. console không in được ký tự lạ) không được làm hỏng trình duyệt."""
+        try:
+            self._log_fn(msg)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------ luồng riêng
     @property
