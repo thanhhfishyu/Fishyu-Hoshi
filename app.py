@@ -10,7 +10,7 @@ import threading
 import time
 
 if len(sys.argv) > 2 and sys.argv[1] == "--run-script":
-    # Fishyu.exe --run-script <file.py> <output.txt>: chạy đoạn code trợ lý viết (đã được bạn duyệt), không mở giao diện
+    # FishyuHoshi.exe --run-script <file.py> <output.txt>: chạy đoạn code trợ lý viết (đã được bạn duyệt), không mở giao diện
     import script_runner
     sys.exit(script_runner.main(sys.argv[2:]))
 
@@ -31,6 +31,8 @@ import updates  # noqa: E402
 from agent import Agent  # noqa: E402
 from approve import ApprovalDialog  # noqa: E402
 from companion_page import CompanionMixin  # noqa: E402
+from browser_ui import BrowserMixin  # noqa: E402
+from calibrate_ui import CalibrateMixin  # noqa: E402
 from games_ui import GamesMixin  # noqa: E402
 from journal_ui import JournalMixin  # noqa: E402
 from voice_ui import VoiceMixin  # noqa: E402
@@ -39,7 +41,7 @@ from memory import MemoryStore  # noqa: E402
 from panel import LivePanel  # noqa: E402
 from pet import DesktopPet  # noqa: E402
 from sprite import Gallery, Sprite  # noqa: E402
-from config import (APP_TITLE, APP_VERSION, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
+from config import (APP_TITLE, APP_VERSION, ASSISTANT_DEFAULT, GEMINI_MODELS, OPENAI_MODEL_HINTS,  # noqa: E402
                     OPENAI_PRESETS, Config, config_dir)
 from notify import Notifier  # noqa: E402
 from tasks import (FINAL, MODES, REGION_MODES, REPEATS, TIME_FMT, Task,  # noqa: E402
@@ -79,21 +81,22 @@ NUMERIC = {
     "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
     "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
     "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60), "voice_rate": (int, -50, 50),
-    "listen_max_seconds": (int, 10, 600),
+    "listen_max_seconds": (int, 10, 600), "browser_idle_minutes": (int, 5, 240),
 }
 BOOLS = ["fast_mode", "draw_grid", "auto_restart", "notify_enabled", "notify_progress",
          "notify_sound", "notify_chat", "memory_enabled", "allow_apps", "fit_windows",
          "share_window_list", "show_panel", "check_updates", "pet_enabled", "pet_follow", "pet_climb",
          "pet_watch_keys", "companion_enabled", "activity_enabled", "activity_share_titles", "remind_break",
          "remind_water", "remind_sleep", "focus_auto_break", "use_uia", "voice_enabled", "voice_nudges",
-         "voice_autosend", "memory_compact", "listen_enabled"]
+         "voice_autosend", "memory_compact", "listen_enabled", "mark_clicks", "mark_elements", "verify_drops",
+         "browser_mute"]
 STRINGS = ["user_name", "assistant_name", "assistant_pronouns", "stt_model"]
 # ô văn bản nhiều dòng ↔ trường Config
 TEXTS = ["extra_instructions", "persona", "assistant_likes", "assistant_strengths", "assistant_bio",
          "user_about"]
 
 
-class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
+class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin, CalibrateMixin, BrowserMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = Config.load()
@@ -131,6 +134,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._init_companion()
         self._init_voice()
         self._init_journal()
+        self._init_browser()
 
         root.title(f"{APP_TITLE} — trợ lý & đồng nghiệp AI")
         root.geometry("1100x740")
@@ -163,8 +167,8 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         av.pack(side="left", padx=(0, 10))
         names = ttk.Frame(brand, style="Sidebar.TFrame")
         names.pack(side="left")
-        ttk.Label(names, text=self.cfg.assistant_name or APP_TITLE, style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(names, text=f"Phiên bản {APP_VERSION}",
+        ttk.Label(names, text=self.cfg.assistant_name or ASSISTANT_DEFAULT, style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(names, text=f"{APP_TITLE} · {APP_VERSION}",
                   style="SidebarMuted.TLabel").pack(anchor="w")
         self.nav = {}
         for key, icon, label in PAGES:
@@ -226,7 +230,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         """Đang (sắp) dùng chuột / bàn phím trên màn hình — chế độ Làm với file thì không."""
         if self.countdown:
             return True
-        return bool(self.agent and self.agent.is_alive() and self.agent.mode != "tools")
+        return bool(self.agent and self.agent.is_alive() and self.agent.mode not in ("tools", "browser"))
 
     def _show_mode(self):
         for m, b in getattr(self, "mode_btns", {}).items():
@@ -334,7 +338,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         for sp in self.sprites:
             sp.set_base(base)
         if hasattr(self, "lbl_char_status") and self.lbl_char_status.winfo_exists():
-            name = self.cfg.assistant_name or APP_TITLE
+            name = self.cfg.assistant_name or ASSISTANT_DEFAULT
             text = {"work": f"Đang làm: {self.agent.title if busy else ''}", "sleep": f"{name} đang ngủ gật… zZ",
                     "idle": "Sẵn sàng trò chuyện và làm việc"}[base]
             if self.chat_busy:
@@ -346,7 +350,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         def right(h):
             ttk.Button(h, text="Xoá trò chuyện", style="Ghost.TButton", command=self._clear_chat
                        ).pack(side="right")
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         self._header(page, "Trò chuyện", f"Tâm sự, hỏi han, hay nhờ {name} làm việc giúp — "
                      "cứ nói như với một người bạn.", right)
 
@@ -378,7 +382,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         sp.label.pack(pady=(6, 8))
         sp.label.bind("<Button-1>", lambda e: (self._touch(), sp.play("happy", 2.0)))
         self.sprites.append(sp)
-        ttk.Label(side, text=self.cfg.assistant_name or APP_TITLE, style="CardH2.TLabel").pack()
+        ttk.Label(side, text=self.cfg.assistant_name or ASSISTANT_DEFAULT, style="CardH2.TLabel").pack()
         self.lbl_char_status = ttk.Label(side, text="", style="CardMuted.TLabel", wraplength=200,
                                          justify="center")
         self.lbl_char_status.pack(pady=(2, 10))
@@ -461,7 +465,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         for w in cv.winfo_children():
             w.destroy()
         cv.delete("1.0", "end")
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         if not self.chat.messages:
             who = f", {self.cfg.user_name}" if self.cfg.user_name else ""
             greet = self.skin.persona.get("greeting") or (
@@ -493,7 +497,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             self._bubble(m["text"], False, kind="center")
             return
         me = m["role"] == "user"
-        who = (self.cfg.user_name or "Bạn") if me else (self.cfg.assistant_name or APP_TITLE)
+        who = (self.cfg.user_name or "Bạn") if me else (self.cfg.assistant_name or ASSISTANT_DEFAULT)
         meta = f"{who} · {m.get('time', '')[11:16]}" + ("  · kèm ảnh màn hình" if m.get("image") else "")
         t = m.get("task")
         extra = None
@@ -588,7 +592,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             if task:
                 idx = len(self.chat.messages) - 1
                 actions.insert(0, ("Giao việc này", lambda: self._assign_from_chat(idx, edit=False)))
-            self.notifier.notify("error" if error else "chat", self.cfg.assistant_name or APP_TITLE,
+            self.notifier.notify("error" if error else "chat", self.cfg.assistant_name or ASSISTANT_DEFAULT,
                                  reply[:220] + ("…" if len(reply) > 220 else ""), actions=actions,
                                  key="chat")
 
@@ -607,7 +611,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         except ValueError:
             pass
         task = Task(title=t.get("title", "Việc mới"), instruction=t.get("instruction", ""),
-                    mode=t.get("mode", "general"), schedule=sched)
+                    mode=t.get("mode", "general"), schedule=sched, url=t.get("url", ""))
         if task.mode == "tools":
             edit = True   # cần bạn chọn thư mục làm việc trước
 
@@ -751,8 +755,12 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             self.d_text.configure(state="disabled")
             return
         self.d_title.configure(text=t.title)
-        where = (os.path.basename(t.workspace.rstrip("\\/")) or t.workspace) if t.mode == "tools" else \
-            REGION_MODES.get(t.region_mode, "")
+        if t.mode == "tools":
+            where = os.path.basename(t.workspace.rstrip("\\/")) or t.workspace
+        elif t.mode == "browser":
+            where = "làm ngầm, không đụng chuột"
+        else:
+            where = REGION_MODES.get(t.region_mode, "")
         meta = [MODES.get(t.mode, t.mode), t.display_status(), where]
         if t.when():
             meta.append("hẹn " + t.display_when())
@@ -763,6 +771,8 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self.d_meta.configure(text=" · ".join(m for m in meta if m))
         if t.mode == "tools" and t.workspace:
             self.d_text.insert("end", "Thư mục: " + t.workspace + "\n\n")
+        if t.mode == "browser" and t.url:
+            self.d_text.insert("end", "Trang bắt đầu: " + t.url + "\n\n")
         if t.question:
             self.d_text.insert("end", "? Đang hỏi bạn:\n" + t.question + "\n\n")
         if t.result:
@@ -874,7 +884,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             return
         if not (self.agent and self.agent.is_alive() and self.agent.waiting_question):
             return
-        ans = simpledialog.askstring(self.cfg.assistant_name or APP_TITLE, self.agent.waiting_question,
+        ans = simpledialog.askstring(self.cfg.assistant_name or ASSISTANT_DEFAULT, self.agent.waiting_question,
                                      parent=self.root)
         if ans and ans.strip():
             self.agent.answer(ans)
@@ -1014,6 +1024,15 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
                 "1024 nhanh hơn, 1600 đọc chữ nhỏ tốt hơn.")
         self._spin(perf, 5, 0, "Giãn cách gọi API (giây)", "min_interval", 0, 60, 0.5,
                    hint="Mặc định 4,5 giây ≈ 13 lần/phút, vừa quota miễn phí của Gemini Flash.")
+        calrow = ttk.Frame(perf, style="Card.TFrame")
+        calrow.grid(row=7, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        ttk.Button(calrow, text="Kiểm tra AI bấm có chuẩn không", command=self._open_calibration).pack(side="left")
+        ttk.Label(calrow, text="AI hay bấm lệch? Bấm để đo: lỗi do máy hay do model, model có viết toạ độ kiểu "
+                  "khác không (tự chỉnh).", style="CardMuted.TLabel", wraplength=430, justify="left"
+                  ).pack(side="left", padx=(10, 0))
+        self.lbl_coord = ttk.Label(perf, text="", style="CardMuted.TLabel")
+        self.lbl_coord.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._coord_status()
 
     # ================================================================ trang Cài đặt
     def _page_settings(self, page):
@@ -1091,6 +1110,12 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._check(act, 12, "Cho trợ lý nghe âm thanh máy phát khi việc cần (bài nghe, video, ghi âm) — không bật micro",
                     "listen_enabled")
         self._spin(act, 13, 0, "  ↳ nghe tối đa mỗi lần (giây)", "listen_max_seconds", 10, 600, 10)
+        self._check(act, 14, "Đánh dấu chỗ vừa bấm lên ảnh bước sau để AI tự chỉnh nếu lệch", "mark_clicks")
+        self._check(act, 15, "Đánh số các nút / ô đọc được (UI Automation) lên ảnh cho AI", "mark_elements")
+        self._check(act, 16, "Kéo thả không ăn thì tự thử thả quanh ô đích và nhớ cách thả cho từng app / trang",
+                    "verify_drops")
+
+        self._browser_card(body)
 
         pt = card(body, self.theme)
         pt.outer.pack(fill="x", pady=(0, 12))
@@ -1303,7 +1328,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             for name in STRINGS:
                 if name in self.vars:
                     setattr(c, name, str(self.vars[name].get()).strip())
-            c.assistant_name = c.assistant_name or APP_TITLE
+            c.assistant_name = c.assistant_name or ASSISTANT_DEFAULT
             for name, t in self.texts.items():
                 if t.winfo_exists():
                     setattr(c, name, t.value())
@@ -1551,11 +1576,12 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         elif not self.cfg.model:
             problem = ("Chưa chọn model", "Vào mục Kết nối AI để chọn model.", "api")
         tools = task.mode == "tools"
-        region = None if tools else self._resolve_region(task)
+        web = task.mode == "browser"          # trình duyệt ngầm: không cần vùng màn hình, không đụng chuột
+        region = None if (tools or web) else self._resolve_region(task)
         if not problem and tools and not (task.workspace and os.path.isdir(task.workspace)):
             problem = ("Chưa chọn thư mục làm việc" if not task.workspace else "Không tìm thấy thư mục làm việc",
                        "Bấm Sửa ở việc này để chọn thư mục.", "tasks")
-        elif not problem and not tools and not region:
+        elif not problem and not tools and not web and not region:
             problem = ("Chưa chọn vùng làm việc", "Chọn vùng mặc định ở mục Công việc hoặc Tự học.", "tasks")
         if problem:
             self.queue_running = False
@@ -1566,7 +1592,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             self._refresh_status()
             return False
 
-        delay = 0 if tools else int(self.cfg.start_delay)   # làm với file không đụng chuột: khỏi đếm ngược
+        delay = 0 if (tools or web) else int(self.cfg.start_delay)   # không đụng chuột: khỏi đếm ngược
         self.countdown = {"task": task, "region": region, "left": delay}
         if delay <= 0:
             self._launch()
@@ -1609,7 +1635,11 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         task.runs += 1
         self.tasks.save()
         self.current = task
-        if task.mode == "tools":
+        if task.mode == "browser":
+            if self.pet.visible:   # làm ngầm trong trình duyệt riêng: bạn và nhân vật cứ chơi tiếp
+                self.pet.react("work", 4)
+                self.pet.say("Mình làm ngầm trong trình duyệt riêng nha — bạn cứ làm việc của bạn!", 6)
+        elif task.mode == "tools":
             if self.pet.visible:   # không dùng chuột nên nhân vật ở lại làm cùng
                 self.pet.react("work", 4)
                 self.pet.say(f"Mình làm trong thư mục \"{os.path.basename(task.workspace)}\" nha — "
@@ -1622,6 +1652,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         mem = self.memory.text(25) if self.cfg.memory_enabled else ""
         self.agent = Agent(copy.deepcopy(self.cfg), self.log, on_finish=None, task=copy.deepcopy(task),
                            region=region, input_busy=self.input_busy, memory=mem,
+                           browser=self._browser() if task.mode == "browser" else None,
                            on_event=lambda kind, ag, msg, **kw: self.ui(
                                lambda: self._on_agent_event(kind, ag, msg, **kw)))
         self.agent.start()
@@ -1632,9 +1663,11 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
 
     def _on_agent_event(self, kind: str, ag: Agent, msg: str, **kw):
         task = self.tasks.get(ag.task.id) if ag.task else None
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         if kind == "step":
             self.panel.on_step(msg)
+            return
+        if self._browser_event(kind, ag, msg, **kw):
             return
         if kind == "listening":
             if getattr(self, "speaker", None):
@@ -1696,7 +1729,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._set_base_mood()
         self.root.after(1500, self._after_work_pet)
         title = task.title if task else ag.title
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         kind, head = {
             "done": ("success", f"Xong việc: {title}"),
             "blocked": ("warning", f"Bị kẹt: {title}"),
@@ -1711,7 +1744,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         if status in ("blocked", "failed") and task:
             self.chat.add("assistant", f"Mình gặp trục trặc với việc \"{title}\": {reason[:300]}")
             self._render_chat()
-        elif status == "done" and task and task.mode == "general":
+        elif status == "done" and task and task.mode in ("general", "browser"):
             self.chat.add("assistant", f"Xong việc \"{title}\" rồi nhé! {reason[:500]}")
             self._render_chat()
         if status == "failed" and (getattr(ag, "fatal", False) or "hạn mức" in reason):
@@ -1719,7 +1752,9 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             self.notifier.notify("error", "Cần kiểm tra Kết nối AI", reason[:300], key="ai-config", timeout=None,
                                  actions=[("Mở Kết nối AI", lambda: (self._bring_to_front(), self.show_page("api")))],
                                  force=True)
-        if not (self.queue_running and self.tasks.next_due()):
+        if ag.mode == "browser":
+            pass   # làm ngầm: không bật cửa sổ app lên che việc bạn đang làm — thông báo nổi là đủ
+        elif not (self.queue_running and self.tasks.next_due()):
             self.root.deiconify()
             if status != "done" or not self.queue_running:
                 self.root.lift()
@@ -1816,7 +1851,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
 
     def _test_notify(self):
         self._read_from_ui(silent=True)
-        name = self.cfg.assistant_name or APP_TITLE
+        name = self.cfg.assistant_name or ASSISTANT_DEFAULT
         self.notifier.notify("success", "Thông báo hoạt động rồi!",
                              f"{name} sẽ báo ở chỗ trống trên màn hình như thế này.", force=True)
         self.notifier.notify("question", f"{name} hỏi bạn", "Đây là câu hỏi thử — gõ gì đó rồi bấm Gửi.",
@@ -1852,6 +1887,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self._mood("wave", hold=3.0)
         self._set_base_mood()
         self._sync_pet()
+        self._migrate_shortcuts()
         self._offer_shortcut()
         self.root.after(4000, self._check_updates)
 
@@ -1892,6 +1928,30 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
             return
         place = "Desktop" if where == "Desktop" else "Start Menu"
         self.notifier.notify("success", f"Đã thêm {APP_TITLE} vào {place}", lnk, force=True, sound=False)
+
+    def _migrate_shortcuts(self):
+        """3.0 đổi tên Fishyu-ED → Fishyu Hoshi: lối tắt cũ "Fishyu.lnk" (trỏ tới Fishyu.exe cũ) được thay bằng
+        "Fishyu Hoshi.lnk" trỏ tới bản đang chạy."""
+        import sys
+        if not winutil.IS_WIN or not getattr(sys, "frozen", False) or APP_TITLE == "Fishyu":
+            return
+
+        def work():
+            done = []
+            for where in ("Desktop", "Programs"):
+                if not winutil.shortcut_exists(where, "Fishyu") or winutil.shortcut_exists(where, APP_TITLE):
+                    continue
+                try:
+                    winutil.create_shortcut(where, APP_TITLE, "")
+                    os.remove(os.path.join(winutil.special_folder(where), "Fishyu.lnk"))
+                    done.append("Desktop" if where == "Desktop" else "Start Menu")
+                except OSError as e:
+                    self.log(f"Không đổi được lối tắt cũ ở {where}: {e}")
+            if done:
+                self.ui(lambda: self.notifier.notify(
+                    "success", f"Fishyu giờ là {APP_TITLE}", "Biểu tượng ở " + " và ".join(done) +
+                    " đã trỏ sang bản mới. Dữ liệu, cài đặt, trò chuyện vẫn giữ nguyên.", force=True, sound=False))
+        threading.Thread(target=work, daemon=True).start()
 
     def _offer_shortcut(self):
         """Lần đầu chạy bản exe mà chưa có biểu tượng ngoài Desktop thì gợi ý tạo."""
@@ -1954,6 +2014,7 @@ class App(LookMixin, CompanionMixin, VoiceMixin, JournalMixin, GamesMixin):
         self.notifier.clear()
         self.panel.destroy()
         self.pet.destroy()
+        self._browser_shutdown()
         self.root.destroy()
 
 
@@ -1999,10 +2060,13 @@ class TaskDialog:
         modes = ttk.Frame(body, style="Card.TFrame")
         modes.grid(row=3, column=1, columnspan=2, sticky="w", pady=(12, 0))
         self.v_mode = tk.StringVar(value=self.task.mode)
+        ttk.Radiobutton(modes, text="Trình duyệt ngầm — việc trên web, chạy nền, bạn vẫn dùng máy bình thường",
+                        value="browser",
+                        variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
         ttk.Radiobutton(modes, text="Việc chung — văn phòng, tin nhắn, nhập liệu, soạn thảo…", value="general",
                         variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
-        ttk.Radiobutton(modes, text="Làm với file — đọc, sửa Excel / Word / CSV… và chạy code trong một thư mục, "
-                                    "hỏi bạn trước mỗi thay đổi (chính xác hơn nhìn màn hình)", value="tools",
+        ttk.Radiobutton(modes, text="Làm với file — đọc / sửa Excel, Word, CSV trong một thư mục (hỏi trước khi sửa)",
+                        value="tools",
                         variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
         ttk.Radiobutton(modes, text="Tự học — bài học, bài kiểm tra trực tuyến", value="study",
                         variable=self.v_mode, style="Card.TRadiobutton").pack(anchor="w")
@@ -2020,6 +2084,21 @@ class TaskDialog:
         ttk.Label(wsf, text="Trợ lý chỉ đọc / sửa file trong thư mục này. Trước lần sửa đầu tiên, cả thư mục được "
                             "sao lưu — khôi phục được bằng một nút.", style="CardMuted.TLabel", wraplength=480,
                   justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        # ---- trang bắt đầu (chế độ Trình duyệt ngầm)
+        self.lbl_url = ttk.Label(body, text="Trang web", style="Card.TLabel")
+        self.lbl_url.grid(row=4, column=0, sticky="nw", padx=(0, 14), pady=(12, 0))
+        self.urlf = urlf = ttk.Frame(body, style="Card.TFrame")
+        urlf.grid(row=4, column=1, columnspan=2, sticky="ew", pady=(10, 0))
+        urlf.columnconfigure(0, weight=1)
+        self.v_url = tk.StringVar(value=self.task.url)
+        ttk.Entry(urlf, textvariable=self.v_url).grid(row=0, column=0, sticky="ew")
+        ttk.Button(urlf, text="Mở trình duyệt để đăng nhập", style="Ghost.TButton",
+                   command=lambda: app._browser_show(True)).grid(row=0, column=1, padx=(6, 0))
+        ttk.Label(urlf, text="Địa chỉ trang bắt đầu (để trống = làm tiếp ở trang đang mở). Trang cần đăng nhập thì "
+                             "đăng nhập trước một lần trong trình duyệt của trợ lý — được nhớ cho lần sau.",
+                  style="CardMuted.TLabel", wraplength=480, justify="left").grid(row=1, column=0, columnspan=2,
+                                                                              sticky="w", pady=(2, 0))
 
         self.lbl_reg = ttk.Label(body, text="Vùng làm việc", style="Card.TLabel")
         self.lbl_reg.grid(row=4, column=0, sticky="nw", padx=(0, 14), pady=(10, 0))
@@ -2076,11 +2155,13 @@ class TaskDialog:
         win.after(50, lambda: (win.grab_set(), win.focus_force()))
 
     def _mode_changed(self):
-        tools = self.v_mode.get() == "tools"
+        mode = self.v_mode.get()
         for w in (self.lbl_ws, self.wsf):
-            w.grid() if tools else w.grid_remove()
+            w.grid() if mode == "tools" else w.grid_remove()
+        for w in (self.lbl_url, self.urlf):
+            w.grid() if mode == "browser" else w.grid_remove()
         for w in (self.lbl_reg, self.regf):
-            w.grid_remove() if tools else w.grid()
+            w.grid_remove() if mode in ("tools", "browser") else w.grid()
 
     def _pick_folder(self):
         start = self.v_ws.get().strip()
@@ -2127,7 +2208,7 @@ class TaskDialog:
                                            "thư mục hệ thống. Nên chọn một thư mục nhỏ chỉ chứa file cần làm. "
                                            "Vẫn dùng thư mục này?", parent=self.win):
                     return
-        elif self.v_region.get() == "custom" and not self.custom_region:
+        elif mode != "browser" and self.v_region.get() == "custom" and not self.custom_region:
             messagebox.showwarning("Vùng làm việc", "Bấm \"Chọn…\" để chọn vùng riêng.", parent=self.win)
             return
         try:
@@ -2137,6 +2218,10 @@ class TaskDialog:
         t = self.task
         t.title, t.instruction, t.mode = title, instr, mode
         t.workspace = ws if mode == "tools" else t.workspace
+        url = self.v_url.get().strip()
+        if mode == "browser" and url and "://" not in url:
+            url = "https://" + url
+        t.url = url if mode == "browser" else t.url
         t.region_mode = self.v_region.get()
         t.region = self.custom_region if t.region_mode == "custom" else None
         t.schedule = when.strftime(TIME_FMT) if when else ""

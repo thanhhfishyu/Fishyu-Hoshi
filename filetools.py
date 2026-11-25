@@ -244,11 +244,20 @@ def code_warnings(code: str, root: str) -> list[str]:
 
 # --------------------------------------------------------------------------- chạy code
 def script_command(script: str, out: str) -> list[str]:
-    """Bản exe chạy code bằng chính Fishyu.exe (không cần cài Python); bản chạy từ mã nguồn dùng python hiện tại."""
+    """Bản exe chạy code bằng chính FishyuHoshi.exe (không cần cài Python); bản chạy từ mã nguồn dùng python hiện tại."""
     if getattr(sys, "frozen", False):
         return [sys.executable, "--run-script", script, out]
     runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_runner.py")
     return [sys.executable, "-X", "utf8", runner, script, out]
+
+
+def _kill(p: subprocess.Popen) -> None:
+    """Dừng đoạn code; máy bận thì tiến trình có thể tắt chậm — không coi đó là lỗi."""
+    try:
+        p.kill()
+        p.wait(20)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def run_script(code: str, cwd: str, timeout: int = 60, stop_event=None) -> tuple[str, int | None, bool]:
@@ -268,12 +277,10 @@ def run_script(code: str, cwd: str, timeout: int = 60, stop_event=None) -> tuple
     try:
         while p.poll() is None:
             if stop_event is not None and stop_event.is_set():
-                p.kill()
-                p.wait(5)
+                _kill(p)
                 raise Cancelled()
             if time.time() - t0 > timeout:
-                p.kill()
-                p.wait(5)
+                _kill(p)
                 timed_out = True
                 break
             time.sleep(0.1)

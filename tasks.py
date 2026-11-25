@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 from config import config_dir
 
-MODES = {"general": "Việc chung", "tools": "Làm với file", "study": "Học tập"}
+MODES = {"browser": "Trình duyệt ngầm", "general": "Việc chung", "tools": "Làm với file", "study": "Học tập"}
 REGION_MODES = {"default": "Vùng mặc định", "custom": "Vùng riêng", "fullscreen": "Toàn màn hình chính"}
 REPEATS = {"none": "Một lần", "daily": "Hằng ngày", "weekdays": "Thứ 2 – Thứ 6"}
 
@@ -86,7 +86,7 @@ def next_occurrence(when: dt.datetime, repeat: str, ref: dt.datetime | None = No
 class Task:
     title: str
     instruction: str = ""
-    mode: str = "general"              # "general" | "tools" | "study"
+    mode: str = "general"              # "general" | "tools" | "study" | "browser"
     region_mode: str = "default"       # "default" | "custom" | "fullscreen"
     region: list | None = None         # dùng khi region_mode == "custom"
     schedule: str = ""                 # TIME_FMT hoặc "" = làm ngay khi tới lượt
@@ -102,6 +102,7 @@ class Task:
     runs: int = 0
     workspace: str = ""                # mode "tools": thư mục trợ lý được làm việc
     backup: str = ""                   # mode "tools": bản sao lưu thư mục trước lần làm gần nhất
+    url: str = ""                      # mode "browser": trang bắt đầu (trống = làm tiếp ở trang đang mở)
 
     # ---------------------------------------------------------------- helpers
     def when(self) -> dt.datetime | None:

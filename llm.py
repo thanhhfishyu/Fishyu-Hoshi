@@ -199,10 +199,14 @@ class OpenAICompatClient:
         # Tham số tuỳ chọn: nếu proxy/model không nhận thì tự bỏ và gửi lại
         self._efforts = list({"low": ["low"], "off": ["none", "minimal", "low"]}.get(reasoning, []))
         self._temperature = True
+        self._detail = True
         self.usage = {"calls": 0, "in": 0, "out": 0}
 
     def _drop_optional(self, err_text: str) -> bool:
         t = err_text.lower()
+        if "detail" in t and self._detail:
+            self._detail = False
+            return True
         if "temperature" in t and self._temperature:
             self._temperature = False
             return True
@@ -222,7 +226,7 @@ class OpenAICompatClient:
     def _headers(self) -> dict:
         h = {"Authorization": f"Bearer {self.api_key}"}
         if "openrouter.ai" in self.base_url:
-            h["X-Title"] = "Fishyu"
+            h["X-Title"] = "Fishyu Hoshi"
         return h
 
     def complete(self, system: str, user_text: str, image_jpeg: bytes | None = None,
@@ -230,9 +234,14 @@ class OpenAICompatClient:
         content: list[dict] = [{"type": "text", "text": user_text}]
         if image_jpeg:
             b64 = base64.b64encode(image_jpeg).decode()
-            content.append({"type": "image_url",
-                            "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+            image_url = {"url": f"data:image/jpeg;base64,{b64}"}
+            if self._detail:
+                image_url["detail"] = "high"   # ảnh chi tiết cao: nút nhỏ, chữ nhỏ rõ hơn → bấm trúng hơn
+            content.append({"type": "image_url", "image_url": image_url})
         while True:
+            for part in content:            # proxy không nhận "detail" thì gửi lại không có nó
+                if part.get("type") == "image_url" and not self._detail:
+                    part["image_url"].pop("detail", None)
             body: dict = {
                 "model": self.model,
                 "messages": [{"role": "system", "content": system},
