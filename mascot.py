@@ -409,7 +409,7 @@ def avatar(size: int = 256, body_hex: str | None = None) -> Image.Image:
     return out
 
 
-def app_icon(size: int = 256, accent=(91, 87, 217)) -> Image.Image:
+def app_icon(size: int = 256, accent=(91, 87, 217), star: bool = True) -> Image.Image:
     """Icon app: ô vuông bo góc màu nhấn, chú cá ở giữa."""
     big = size * 4
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
@@ -423,4 +423,16 @@ def app_icon(size: int = 256, accent=(91, 87, 217)) -> Image.Image:
     bg.paste(im, (0, 0), mask)
     fish = frame("idle", 0).resize((int(big * 0.98), int(big * 0.98)), Image.LANCZOS)
     bg.alpha_composite(fish, (int(big * 0.0), int(big * -0.04)))
+    if star:   # 3.0 Fishyu Hoshi: ngôi sao (hoshi) nhỏ ở góc
+        _hoshi(ImageDraw.Draw(bg), big * 0.80, big * 0.20, big * 0.155)
     return bg.resize((size, size), Image.LANCZOS)
+
+
+def _hoshi(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float) -> None:
+    import math
+    pts = []
+    for i in range(10):
+        rr = r if i % 2 == 0 else r * 0.45
+        a = -math.pi / 2 + i * math.pi / 5
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    d.polygon(pts, fill=(255, 206, 64), outline=(255, 255, 255), width=max(2, int(r * 0.12)))

@@ -1,5 +1,81 @@
 # Nhật ký thay đổi
 
+## 3.1.0 — Làm ngầm trên trình duyệt
+
+### Mới
+- **Chế độ "Trình duyệt ngầm"** cho việc trên web: trợ lý làm trong một trình duyệt riêng (Edge có sẵn trên Windows,
+  hoặc Chrome) nằm ngoài màn hình, **không dùng chuột / bàn phím thật** — bạn vẫn dùng máy bình thường (edit video,
+  chơi game…), nhân vật nổi vẫn ở lại chơi.
+  - Trợ lý thấy ảnh chụp thẳng từ trang (không bị cửa sổ khác che) và danh sách nút / ô nhập / mục chọn / mục kéo thả
+    trên trang (kể cả trong iframe), có số id vẽ lên ảnh; thao tác theo id: bấm, gõ (điền đúng từng chữ tiếng Việt,
+    không qua bộ gõ), chọn trong danh sách, kéo thả, cuộn, phím, mở địa chỉ, quay lại, chuyển tab; tab mới mở ra thì tự
+    làm ở đó; `read_page` đọc chữ cả trang.
+  - Kéo thả vào ô nhỏ: tự thử thả quanh đích và nhớ chỗ lệch theo trang (như 3.0).
+  - Nghe: trình duyệt của trợ lý tắt tiếng với bạn; app thu tiếng ngay trong trang (thẻ audio / video, Web Audio) rồi
+    chép lời; file âm thanh ở tên miền khác (trình duyệt chặn thu) thì tải thẳng file về chép lời.
+  - Đăng nhập, captcha, mã xác minh: trợ lý hỏi bạn và cửa sổ trình duyệt tự hiện giữa màn hình; trả lời xong là lui
+    về ngầm. Không bao giờ gõ vào ô mật khẩu; chặn các phím đóng cửa sổ / công cụ nhà phát triển.
+  - Trình duyệt chạy ngầm không bị "làm chậm khi nằm nền" (video, đồng hồ đếm giờ trên trang chạy bình thường).
+- Giao việc: chế độ **Trình duyệt ngầm** + ô **Trang web** (địa chỉ bắt đầu) + nút mở trình duyệt để đăng nhập trước.
+  Trò chuyện: trợ lý tự đề xuất chế độ này cho việc trên web.
+- Bảng theo dõi: ảnh trang trợ lý đang làm (cập nhật mỗi bước), nút **🌐 Xem / Ẩn** trình duyệt.
+- Cài đặt → **Trình duyệt của trợ lý**: mở để đăng nhập / xem, ẩn, đóng, mở thư mục dữ liệu; chọn Edge / Chrome; tắt
+  tiếng; rảnh bao lâu thì tự đóng cho nhẹ máy (mặc định 20 phút).
+- Xong việc ngầm: chỉ báo bằng thông báo nổi và tin nhắn trong trò chuyện, không bật cửa sổ app lên che việc bạn đang
+  làm.
+
+### Lưu ý
+- `FishyuHoshi.exe` nặng hơn (khoảng +40 MB) vì có thêm thư viện điều khiển trình duyệt (Playwright). Không tải thêm trình
+  duyệt nào — dùng Edge / Chrome đã có trên máy.
+- Hồ sơ trình duyệt của trợ lý nằm ở `%APPDATA%\AutoStudy\browser` — tách biệt với trình duyệt của bạn.
+
+## 3.0.0 — Fishyu Hoshi
+
+### Đổi tên
+- Fishyu-ED → **Fishyu Hoshi**. File chạy giờ là `FishyuHoshi.exe`; icon thêm ngôi sao nhỏ (hoshi = ngôi sao).
+- Dữ liệu vẫn ở `%APPDATA%\AutoStudy` — cài đặt, API key, trò chuyện, trí nhớ, nông trại… giữ nguyên.
+- Lần đầu chạy bản mới: biểu tượng cũ "Fishyu" ngoài Desktop / Start Menu được thay bằng "Fishyu Hoshi" trỏ tới bản
+  mới. Nhân vật trợ lý vẫn tên Fishyu (đổi được ở Cài đặt).
+
+### Sửa lỗi: AI hay bấm sai chỗ
+- **Cú bấm trúng cửa sổ của chính app**: bảng theo dõi, thông báo nổi, nhân vật được ẩn khỏi ảnh gửi AI nên AI
+  "nhìn xuyên" qua chúng, nhưng chuột thì không — bấm vào chỗ bị che là trượt (hay gặp khi vùng làm việc là cả màn
+  hình). Giờ lúc AI bấm / kéo / cuộn, các cửa sổ đó cho bấm xuyên qua rồi trở lại ngay. Kiểm tra "cửa sổ đang nhận
+  bàn phím" trước khi gõ cũng bỏ qua chúng (trước đây có thể dừng gõ nhầm).
+- **AI thấy mình bấm lệch**: ảnh bước sau có vòng đỏ đánh số đúng chỗ vừa bấm (kéo thả: "from" / "to"); lời nhắc
+  dặn AI chỉnh theo độ lệch đó.
+- **Đánh số nút / ô lên ảnh** (Việc chung, app đọc được UI Automation): số vàng khớp danh sách id, AI bấm theo số
+  thay vì đoán toạ độ.
+- Bấm theo toạ độ rơi sát mép (≤ 14 px) một nút / ô → tự bấm vào giữa nó.
+- Model trả toạ độ theo pixel của ảnh (số > 1000 nằm trong cỡ ảnh) → tự nhận ra, đổi về thang 0–1000 cho cả phần còn
+  lại của việc.
+- Ảnh gửi đi ghi rõ kích thước và nhắc "thang 0–1000, x trước"; API kiểu OpenAI gửi ảnh ở chế độ chi tiết cao.
+- Bản exe được kiểm tra trên Windows là "per-monitor DPI aware" (ảnh chụp và chuột cùng dùng pixel thật).
+
+### Mới
+- **Kéo thả vào ô nhỏ**: thả xong mà ô nguồn / ô đích không đổi → tự kéo lại và thả ở vài điểm quanh đích (lệch
+  8–16 px, ưu tiên lên / xuống, tối đa 4 lần). Điểm lệch nào ăn được ghi nhớ theo chương trình — với trình duyệt
+  theo tên trang (vd. "chrome.exe | azota") — trong `drag_tips.json`, lần sau thử chỗ đó trước. AI được báo đã thả lệch
+  bao nhiêu; thử hết vẫn không ăn thì AI được gợi ý cách "bấm mục rồi bấm ô đích".
+- **Kiểm tra AI bấm có chuẩn không** (Kết nối AI → Tốc độ & chất lượng): một khung có các hình tròn A–D.
+  - Phần máy (không cần AI): ảnh chụp đúng chỗ chưa, chuột tới đúng pixel chưa — lệch thì báo do phóng to màn hình /
+    nhiều màn hình.
+  - Phần model: hỏi AI tâm 3 hình, đo lệch trung bình (px), số lần trúng, đánh dấu × chỗ AI chỉ. Phát hiện model viết
+    toạ độ ngược [y, x] hoặc theo pixel → app tự đổi lại cho model đó từ giờ. Lệch nhiều thì gợi ý bật lưới, ảnh
+    1600 px, vùng nhỏ hơn hoặc đổi model.
+- Cài đặt → Khi làm việc: bật / tắt vòng đỏ chỗ vừa bấm, đánh số phần tử lên ảnh, thử lại khi thả trượt.
+
+### Sửa lỗi: tính năng nghe hay báo "không nghe thấy gì"
+- Nghe **mọi loa / tai nghe cùng lúc** rồi lấy thiết bị thật sự có tiếng — trước chỉ nghe thiết bị mặc định, trong
+  khi trình duyệt / app có thể đang phát ra thiết bị khác (tai nghe Bluetooth, HDMI…).
+- **Đang phát sẵn thì không bấm nút phát**: trước đây AI bấm vào nút ▶ của đoạn đang chạy → thành *tạm dừng* →
+  không còn tiếng.
+- Ngưỡng "có tiếng" thấp hơn nhiều (âm lượng nhỏ vẫn nhận); chờ 5 giây im lặng mới coi là hết (bài nghe hay ngừng 3–4
+  giây giữa câu).
+- Có tiếng nhưng bản chép lời trống → báo rõ cho AI (có thể chỉ có nhạc / model không nghe được âm thanh); proxy giả
+  lập Whisper trả về rỗng thì hỏi thẳng model chat.
+- Nhật ký ghi thiết bị đang nghe, thiết bị thu được tiếng và độ to lớn nhất để dễ tìm lỗi.
+
 ## 2.5.0
 
 ### Mới

@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 
 APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên để tương thích bản cũ
-APP_TITLE = "Fishyu"            # tên hiển thị
-APP_VERSION = "2.5.0"
+APP_TITLE = "Fishyu Hoshi"      # tên app (3.0: Fishyu-ED → Fishyu Hoshi)
+ASSISTANT_DEFAULT = "Fishyu"    # tên mặc định của nhân vật trợ lý (bạn đổi được ở Cài đặt)
+EXE_NAME = "FishyuHoshi.exe"
+APP_VERSION = "3.1.0"
 REPO = "thanhhfishyu/Fishyu-ED"
 
 GEMINI_MODELS = [
@@ -102,6 +104,15 @@ class Config:
     use_uia: bool = True                # Việc chung: đọc cấu trúc giao diện (UI Automation) để bấm chính xác
     listen_enabled: bool = True         # 2.5: được nghe âm thanh máy phát (bài nghe, video, tin nhắn thoại) khi việc cần
     listen_max_seconds: int = 180       # nghe tối đa mỗi lần (giây)
+    # ---- 3.0: bấm chính xác
+    mark_clicks: bool = True            # vẽ vòng đỏ chỗ vừa bấm lên ảnh bước sau để AI tự chỉnh
+    mark_elements: bool = True          # Việc chung: đánh số phần tử giao diện lên ảnh (khớp với danh sách id)
+    verify_drops: bool = True           # thả không ăn thì tự thử quanh ô đích và nhớ chỗ lệch cho app / trang đó
+    coord_modes: dict = field(default_factory=dict)  # model → cách viết toạ độ đo được ("swap" / "pixels")
+    # ---- 3.1: trình duyệt ngầm
+    browser_channel: str = "auto"       # "auto" (Edge → Chrome) | "msedge" | "chrome"
+    browser_mute: bool = True           # tắt tiếng trình duyệt của trợ lý với bạn
+    browser_idle_minutes: int = 20      # rảnh bao lâu thì đóng trình duyệt cho nhẹ máy
 
     # ---- 2.2: nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không
@@ -143,7 +154,15 @@ class Config:
         if not isinstance(raw, dict):
             return cls()
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in raw.items() if k in known})
+        data = {k: v for k, v in raw.items() if k in known}
+        if not isinstance(data.get("coord_modes", {}), dict):
+            data.pop("coord_modes")
+        return cls(**data)
+
+    def coord_mode(self) -> str:
+        """Cách model đang chọn viết toạ độ (đo bằng nút "Kiểm tra bấm"); mặc định "normal"."""
+        m = (self.coord_modes or {}).get(f"{self.provider}|{self.model}", "normal")
+        return m if m in ("normal", "swap", "pixels") else "normal"
 
     def save(self) -> None:
         tmp = config_path() + ".tmp"

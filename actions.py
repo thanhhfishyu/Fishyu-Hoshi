@@ -10,6 +10,10 @@ from typing_sim import char_delays
 import winutil
 
 
+# loại phần tử không "hút" cú bấm lệch (ô chữ lớn, vùng nền…)
+SNAP_SKIP = {"Document", "Text", "MenuBar", "Header"}
+
+
 class OutOfRegion(Exception):
     pass
 
@@ -54,6 +58,30 @@ def norm_to_screen(region, nx: float, ny: float, margin: int = 2) -> tuple[int, 
     return x, y
 
 
+COORD_MODES = ("normal", "swap", "pixels")
+
+
+def convert_coords(nx: float, ny: float, mode: str = "normal", image_size: tuple[int, int] | None = None
+                   ) -> tuple[float, float]:
+    """Toạ độ AI trả về → thang 0–1000 chuẩn của app.
+    normal: x, y đã là 0–1000. swap: model quen viết [y, x] (vd. vài model Gemini cũ). pixels: model đếm theo pixel
+    của ảnh được gửi (nhiều model kiểu OpenAI / Qwen)."""
+    nx, ny = float(nx), float(ny)
+    if mode == "swap":
+        nx, ny = ny, nx
+    elif mode == "pixels" and image_size and image_size[0] > 0 and image_size[1] > 0:
+        nx, ny = nx * 1000 / image_size[0], ny * 1000 / image_size[1]
+    return nx, ny
+
+
+def looks_like_pixels(nx: float, ny: float, image_size: tuple[int, int] | None) -> bool:
+    """AI đưa số > 1000 nhưng vẫn nằm trong kích thước ảnh → gần như chắc chắn là toạ độ pixel."""
+    if not image_size:
+        return False
+    w, h = image_size
+    return (nx > 1000 or ny > 1000) and 0 <= nx <= w and 0 <= ny <= h and max(w, h) > 1000
+
+
 class Executor:
     def __init__(self, region, stop_event: threading.Event, wpm_min: int, wpm_max: int, log,
                  fast: bool = False, allowed_keys: set[str] | None = None,
@@ -77,8 +105,44 @@ class Executor:
         self.allow_apps = allow_apps        # Việc chung: được mở / chuyển ứng dụng
         self.elements: dict = {}            # phần tử giao diện (UI Automation) của bước hiện tại, theo id
         self.fit_windows = fit_windows      # mở xong thì đưa cửa sổ vào khớp vùng làm việc
+        self.coord_mode = "normal"          # cách model viết toạ độ (xem convert_coords); "Kiểm tra bấm" có thể đổi
+        self.image_size: tuple[int, int] | None = None   # kích thước ảnh vừa gửi cho AI
+        self.marks: list[tuple[str, int, int]] = []      # chỗ vừa bấm / kéo trong bước này (vẽ lên ảnh bước sau)
+        self.notes: list[str] = []                       # ghi chú cho AI (vd. đã đổi toạ độ pixel)
+        self.verify_drops = True            # thả không ăn thì thử quanh đích (cần chụp được màn hình)
+        self.drag_memory = None             # dragmem.DragMemory — app gắn vào khi chạy thật
+        self.dpi_scale = winutil.dpi_scale() if hasattr(winutil, "dpi_scale") else 1.0
+        self._shield_logged = False
 
     # ------------------------------------------------------------ helpers
+    def to_screen(self, nx, ny) -> tuple[int, int]:
+        """Toạ độ AI → pixel màn hình (theo cách viết toạ độ của model), chặn nếu ngoài vùng."""
+        nx, ny = float(nx), float(ny)
+        if self.coord_mode != "pixels" and looks_like_pixels(nx, ny, self.image_size):
+            self.coord_mode = "pixels"
+            msg = (f"note: ({nx:g}, {ny:g}) looked like pixel coordinates of the {self.image_size[0]}x"
+                   f"{self.image_size[1]} screenshot — converted. Please use the 0-1000 scale.")
+            self.notes.append(msg)
+            self.log("   (AI đưa toạ độ theo pixel ảnh — từ giờ tự đổi sang thang 0–1000)")
+        nx, ny = convert_coords(nx, ny, self.coord_mode, self.image_size)
+        return norm_to_screen(self.region, nx, ny)
+
+    def _shield(self, points):
+        """Cửa sổ của Fishyu (ẩn khỏi ảnh AI) đang che chỗ bấm thì cho bấm xuyên qua."""
+        guard = winutil.click_through_own(points)
+
+        class _Ctx:
+            def __enter__(_self):
+                n = guard.__enter__()
+                if n and not self._shield_logged:
+                    self._shield_logged = True
+                    self.log("   (bảng theo dõi / thông báo của app đang che chỗ bấm — cho bấm xuyên qua)")
+                return n
+
+            def __exit__(_self, *exc):
+                return guard.__exit__(*exc)
+        return _Ctx()
+
     def _check(self):
         if self.stop.is_set():
             raise Stopped()
@@ -134,13 +198,87 @@ class Executor:
             time.sleep(self.rng.uniform(0.012, 0.025) if slow else self.rng.uniform(0.006, 0.014))
         self._move_raw(x, y)
 
-    def drag(self, nx1, ny1, nx2, ny2):
+    def drag(self, nx1, ny1, nx2, ny2) -> str:
         """Nhấn giữ ở điểm nguồn, kéo từ từ tới điểm đích, rung nhẹ rồi thả.
-        Hoạt động với kéo thả HTML5, thư viện kéo thả JS (SortableJS, dnd-kit...) và thanh trượt."""
-        x1, y1 = norm_to_screen(self.region, nx1, ny1)
-        x2, y2 = norm_to_screen(self.region, nx2, ny2)
+        Hoạt động với kéo thả HTML5, thư viện kéo thả JS (SortableJS, dnd-kit...) và thanh trượt.
+        Thả mà trang không đổi gì (ô đích nhỏ, nhắm lệch) → kéo lại, thả ở vài điểm quanh đích; điểm nào ăn thì nhớ
+        theo app / trang web để lần sau thử trước. Trả về ghi chú cho AI ("" nếu không có gì đáng nói)."""
+        x1, y1 = self.to_screen(nx1, ny1)
+        x2, y2 = self.to_screen(nx2, ny2)
+        self.marks += [("from", x1, y1), ("to", x2, y2)]
+        mem = self.drag_memory if self.verify_drops else None
+        key = self._drag_key(x2, y2) if mem else ""
+        learned = mem.offset(key) if mem else None
+        tries = mem.candidates(key, self.dpi_scale) if mem else [(0, 0)]
+        for i, (dx, dy) in enumerate(tries):
+            tx, ty = self._inside(x2 + dx, y2 + dy)
+            before = self._grab_spots(x1, y1, x2, y2) if mem else None
+            self._drag_once(x1, y1, tx, ty)
+            if before is None:
+                return ""
+            if self._spots_changed(before, x1, y1, x2, y2):
+                off = (tx - x2, ty - y2)
+                if off != (learned or (0, 0)):
+                    mem.remember(key, *off)
+                if off != (0, 0):
+                    self.marks[-1] = ("to", tx, ty)
+                    self.log(f"   ✓ thả trúng khi lệch ({off[0]:+d}, {off[1]:+d}) px — đã nhớ cho {key}")
+                    return (f"the drop only took effect {off[0]:+d},{off[1]:+d} px away from your target "
+                            "(the app retried around it and remembered this for this app/site)")
+                return ""
+            if i + 1 < len(tries):
+                nx, ny = tries[i + 1]
+                self.log(f"   ↻ thả chưa ăn — kéo lại, thả lệch ({nx:+d}, {ny:+d}) px")
+        self.log("   ✗ thả nhiều chỗ quanh đích vẫn không ăn")
+        return (f"the drop had NO visible effect, even after {len(tries)} tries around the target — check the "
+                "target, or use the click-item-then-click-target method")
+
+    def _drag_once(self, x1, y1, x2, y2):
         self.move_to(x1, y1)
         self._sleep(self.rng.uniform(0.12, 0.25))
+        with self._shield([(x1, y1), (x2, y2)]):
+            self._drag_held(x1, y1, x2, y2)
+        self._sleep(0.2)
+
+    def _inside(self, x: int, y: int) -> tuple[int, int]:
+        left, top, w, h = self.region
+        return min(max(x, left + 2), left + w - 3), min(max(y, top + 2), top + h - 3)
+
+    def _drag_key(self, x: int, y: int) -> str:
+        import dragmem
+        try:
+            import apps
+            hwnd = winutil.target_root_at(x, y)
+            win = apps.window_info(hwnd) if hwnd else None
+            return dragmem.site_key(getattr(win, "process", ""), getattr(win, "title", ""))
+        except Exception:  # noqa: BLE001
+            return dragmem.site_key("", "")
+
+    SPOT = 70   # nửa cạnh ô vuông quanh nguồn / đích dùng để biết thả có ăn không
+
+    def _spot(self, x, y):
+        return (x - self.SPOT, y - self.SPOT, 2 * self.SPOT, 2 * self.SPOT)
+
+    def _grab_spots(self, x1, y1, x2, y2):
+        try:
+            import capture
+            return [capture.grab(self._spot(x1, y1)), capture.grab(self._spot(x2, y2))]
+        except Exception:  # noqa: BLE001 — không chụp được thì thôi kiểm tra
+            return None
+
+    def _spots_changed(self, before, x1, y1, x2, y2) -> bool:
+        import capture
+        left, top, w, h = self.region                  # đưa chuột ra chỗ khác để hiệu ứng rê chuột không tính
+        away = (x2 + 3 * self.SPOT, y2) if x2 + 3 * self.SPOT < left + w else (x2 - 3 * self.SPOT, y2)
+        self._move_raw(*self._inside(*away))
+        self._sleep(0.35)
+        try:
+            after = [capture.grab(self._spot(x1, y1)), capture.grab(self._spot(x2, y2))]
+        except Exception:  # noqa: BLE001
+            return True
+        return any(capture.diff_pixels(a, b) >= 25 for a, b in zip(before, after))
+
+    def _drag_held(self, x1, y1, x2, y2):
         self._left(True)
         try:
             self._sleep(self.rng.uniform(0.2, 0.35))   # giữ chuột một chút để trang nhận "bắt đầu kéo"
@@ -154,26 +292,54 @@ class Executor:
             self._sleep(self.rng.uniform(0.15, 0.3))
         finally:
             self._left(False)                             # luôn nhả chuột kể cả khi bị dừng
-        self._sleep(0.2)
 
     # ------------------------------------------------------------ actions
-    def click(self, nx, ny, double=False, right=False):
-        x, y = norm_to_screen(self.region, nx, ny)
+    def click(self, nx, ny, double=False, right=False, raw: bool = False):
+        """raw=True: (nx, ny) đã là thang 0–1000 chuẩn của app (vd. tâm phần tử giao diện), không đổi theo model."""
+        x, y = norm_to_screen(self.region, nx, ny) if raw else self.to_screen(nx, ny)
+        self.click_px(x, y, double, right)
+
+    def click_px(self, x: int, y: int, double=False, right=False):
         self.move_to(x, y)
         self._sleep(self.rng.uniform(0.03, 0.08) if self.fast else self.rng.uniform(0.06, 0.18))
         btn = self.Button.right if right else self.Button.left
-        self.ms.click(btn, 2 if double else 1)
+        with self._shield([(x, y)]):
+            self.ms.click(btn, 2 if double else 1)
         self.focus_point = (x, y)
+        self.marks.append(("click", x, y))
+
+    def snap(self, x: int, y: int, max_px: int = 14):
+        """Cú bấm theo toạ độ rơi sát mép (không trúng) một nút / ô đọc được qua UI Automation → kéo vào giữa nó.
+        Trả về (x, y, phần tử hoặc None)."""
+        best, best_d = None, max_px + 1
+        for e in self.elements.values():
+            if not getattr(e, "enabled", True) or e.kind in SNAP_SKIP:
+                continue
+            x1, y1, x2, y2 = e.rect
+            if x2 - x1 > 400 or y2 - y1 > 200:          # vùng lớn (khung, bảng) — không hút
+                continue
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                return x, y, None                       # đã trúng một phần tử → giữ nguyên
+            dx = max(x1 - x, 0, x - x2)
+            dy = max(y1 - y, 0, y - y2)
+            d = math.hypot(dx, dy)
+            if d < best_d:
+                best, best_d = e, d
+        if best is None:
+            return x, y, None
+        cx, cy = best.center
+        return cx, cy, best
 
     def scroll(self, nx, ny, direction: str, amount: int):
-        x, y = norm_to_screen(self.region, nx, ny)
+        x, y = self.to_screen(nx, ny)
         self.move_to(x, y)
         amount = max(1, min(int(amount or 3), 15))
         dy = -1 if direction == "down" else 1
-        for _ in range(amount):
-            self._check()
-            self.ms.scroll(0, dy)
-            time.sleep(self.rng.uniform(0.04, 0.09))
+        with self._shield([(x, y)]):
+            for _ in range(amount):
+                self._check()
+                self.ms.scroll(0, dy)
+                time.sleep(self.rng.uniform(0.04, 0.09))
 
     def _ensure_focus(self):
         cx, cy = self.focus_target()
@@ -328,7 +494,7 @@ class Executor:
                 self.focus_point = e.center
                 return f"{how} {label}"
         nx, ny = self._norm_center(e)
-        self.click(nx, ny)
+        self.click(nx, ny, raw=True)
         return f"click {label}"
 
     def set_text(self, action: dict) -> str:
@@ -340,7 +506,7 @@ class Executor:
             self.focus_point = e.center
             return f"điền {len(text)} ký tự vào {label}"
         nx, ny = self._norm_center(e)       # không hỗ trợ điền thẳng → bấm vào rồi gõ như người
-        self.click(nx, ny)
+        self.click(nx, ny, raw=True)
         self._sleep(0.15)
         if "ctrl+a" in self.allowed_keys:   # thay toàn bộ nội dung cũ, giống điền thẳng
             self.key("ctrl+a")
@@ -353,7 +519,7 @@ class Executor:
         if uia.do_select(e):
             return f'chọn [{e.id}] {e.kind} "{e.name[:40]}"'
         nx, ny = self._norm_center(e)
-        self.click(nx, ny)
+        self.click(nx, ny, raw=True)
         return f'click chọn [{e.id}] {e.kind} "{e.name[:40]}"'
 
     def _run(self, action: dict) -> str:
@@ -368,17 +534,21 @@ class Executor:
             name = str(action.get("name") or action.get("app") or action.get("text") or "")
             return self.open_app(name) if t == "open_app" else self.switch_app(name)
         if t in ("click", "double_click", "right_click"):
-            self.click(float(action["x"]), float(action["y"]),
-                       double=(t == "double_click"), right=(t == "right_click"))
-            return f"{t} ({action['x']},{action['y']}) {action.get('label', '')}".strip()
+            x, y = self.to_screen(action["x"], action["y"])
+            x, y, near = self.snap(x, y) if self.elements else (x, y, None)
+            self.click_px(x, y, double=(t == "double_click"), right=(t == "right_click"))
+            out = f"{t} ({action['x']},{action['y']}) {action.get('label', '')}".strip()
+            if near is not None:
+                out += f' — was just outside [{near.id}] {near.kind} "{near.name[:30]}", clicked its center'
+            return out
         if t == "drag":
             tx = action.get("to_x", action.get("x2"))
             ty = action.get("to_y", action.get("y2"))
             if tx is None or ty is None:
                 raise ValueError("drag thiếu điểm đích to_x/to_y")
-            self.drag(float(action["x"]), float(action["y"]), float(tx), float(ty))
+            note = self.drag(float(action["x"]), float(action["y"]), float(tx), float(ty))
             return (f"drag ({action['x']},{action['y']}) → ({tx},{ty}) "
-                    f"{action.get('label', '')}").strip()
+                    f"{action.get('label', '')}".strip() + (f" — {note}" if note else ""))
         if t == "type":
             text = str(action.get("text", ""))
             self.type_text(text)

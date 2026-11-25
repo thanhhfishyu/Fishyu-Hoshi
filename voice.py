@@ -315,7 +315,13 @@ def transcribe(cfg, data: bytes, timeout: float = 90, filename: str = "voice.wav
                        "Whisper ở Cài đặt → Giọng nói.")
     _raise_for(r)
     try:
-        return str(r.json().get("text", "")).strip()
+        text = str(r.json().get("text", "")).strip()
     except ValueError:
-        return r.text.strip()
+        text = r.text.strip()
+    if not text and len(data) > 64000:
+        # có ~2 giây âm thanh trở lên mà Whisper trả rỗng (hay gặp ở proxy giả lập Whisper) → hỏi thẳng model chat
+        alt = _transcribe_chat(cfg, data, ext, VOICE_PROMPT if task == "voice" else LISTEN_PROMPT, timeout)
+        if alt:
+            return alt
+    return text
 
