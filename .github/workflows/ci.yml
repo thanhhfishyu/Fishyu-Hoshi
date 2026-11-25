@@ -27,7 +27,7 @@ jobs:
       - name: Thử đóng gói FishyuHoshi.exe
         run: |
           pip install pyinstaller
-          pyinstaller --noconfirm --clean --onefile --windowed --name FishyuHoshi --icon assets/fishyu.ico --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --hidden-import pyaudiowpatch --collect-all uiautomation app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name FishyuHoshi --icon assets/fishyu.ico --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --hidden-import pyaudiowpatch --collect-all uiautomation --collect-all playwright app.py
       - name: Thử FishyuHoshi.exe chạy code (chế độ Làm với file) và đọc giao diện (UI Automation)
         shell: pwsh
         run: |
@@ -42,6 +42,12 @@ jobs:
           winutil.enable_dpi_awareness()
           v = ctypes.c_int(-1); ctypes.windll.shcore.GetProcessDpiAwareness(None, ctypes.byref(v))
           print("DPI AWARE", v.value)
+          import browser, config
+          bs = browser.BrowserSession(lambda: config.Config(), print, headless=True, profile_dir="prof")
+          bs.start(timeout=120)
+          bs.call(lambda: bs._active().set_content("<button>Nộp bài</button>"))
+          print("BROWSER OK", bs.channel, [e.name for e in bs.snapshot().elements])
+          bs.close()
           w, r = listen.to_wav(b"\x10\x00" * 96000, 48000, 2)
           print("LISTEN OK", r, len(w) > 1000, "loopback:", listen.available())
           wb = openpyxl.Workbook(); wb.active.append(["Tổng", 1]); wb.save("t.xlsx")
@@ -57,6 +63,7 @@ jobs:
           if (-not (Select-String -Path "$d\out.txt" -Pattern "SMOKE OK True" -Quiet)) { throw "smoke output missing" }
           if (-not (Select-String -Path "$d\out.txt" -Pattern "LISTEN OK 16000 True" -Quiet)) { throw "listen module missing in exe" }
           if (-not (Select-String -Path "$d\out.txt" -Pattern "DPI AWARE 2" -Quiet)) { throw "exe is not per-monitor DPI aware" }
+          if (-not (Select-String -Path "$d\out.txt" -Pattern "BROWSER OK msedge" -Quiet)) { throw "background browser does not start from the exe" }
           if (-not (Test-Path "$d\t.xlsx") -or -not (Test-Path "$d\t.docx")) { throw "files not created" }
           if ((Get-Content -Encoding utf8 "$d\t.txt") -ne "tiếng Việt") { throw "utf-8 text broken" }
       # chỉ để tải thử bản build của từng lần đẩy code; hết dung lượng Artifacts thì bỏ qua, không làm hỏng kiểm tra

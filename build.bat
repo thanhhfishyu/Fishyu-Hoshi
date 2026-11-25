@@ -25,7 +25,7 @@ if exist dist\FishyuHoshi.exe (
 echo === Dong goi FishyuHoshi.exe ===
 pyinstaller --noconfirm --clean --onefile --windowed --name FishyuHoshi --icon assets\fishyu.ico ^
   --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --hidden-import pyaudiowpatch ^
-  --collect-all uiautomation ^
+  --collect-all uiautomation --collect-all playwright ^
   app.py || (pause & exit /b 1)
 
 echo.
