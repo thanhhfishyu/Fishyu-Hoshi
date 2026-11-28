@@ -3,7 +3,7 @@
 Ba chế độ:
 - "study"   — tự học (giữ nguyên cách làm của bản 1.x): làm hết trang rồi bấm sang trang mới.
 - "general" — việc bất kỳ người dùng giao: tự làm trên màn hình, hỏi lại khi cần, báo cáo khi xong.
-- "tools"   — làm thẳng trên file trong một thư mục (như Codex / Claude Code): không chụp màn hình, đọc / sửa file
+- "tools"   — làm thẳng trên file trong một thư mục: không chụp màn hình, đọc / sửa file
               và chạy đoạn Python; mọi thay đổi đều chờ bạn duyệt.
 """
 from __future__ import annotations

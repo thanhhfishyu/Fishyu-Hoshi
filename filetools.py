@@ -1,4 +1,4 @@
-"""Chế độ "Làm với file": trợ lý làm thẳng trên file trong một thư mục (giống Codex / Claude Code, cho việc văn phòng).
+"""Chế độ "Làm với file": trợ lý làm thẳng trên file trong một thư mục.
 
 Không nhìn màn hình, không dùng chuột — dùng công cụ:
 - Đọc (không cần hỏi): xem thư mục, đọc file chữ / CSV / Excel / Word, tìm chữ trong các file.

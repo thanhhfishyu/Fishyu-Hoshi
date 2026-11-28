@@ -161,7 +161,7 @@ Từ một app "chat với AI" thành người bạn đồng hành: làm việc 
 nhắc nghỉ, có cảm xúc và tương tác như thú ảo.
 
 ### Mới
-- **Chế độ Làm với file** (giống Codex / Claude Code, cho việc văn phòng): chọn một thư mục, trợ lý đọc thẳng file
+- **Chế độ Làm với file**: chọn một thư mục, trợ lý đọc thẳng file
   chữ, CSV, **Excel** (cả công thức) và **Word**, tìm chữ trong các file, sửa file và chạy đoạn **Python** (có sẵn
   openpyxl, python-docx, Pillow — bản exe không cần cài Python). Chính xác hơn nhìn màn hình rất nhiều.
   - **Hỏi trước mỗi thay đổi**: hộp thoại xin phép hiện diff (dòng thêm / bỏ) hoặc toàn bộ đoạn code, cảnh báo khi
