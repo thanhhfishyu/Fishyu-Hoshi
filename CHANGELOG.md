@@ -1,5 +1,28 @@
 # Nhật ký thay đổi
 
+## Chưa phát hành
+
+### Mới
+- **Nhân vật Fishyu giờ là cá voi nhỏ kiểu pixel**: đủ 22 trạng thái như cũ. Lúc rảnh thỉnh thoảng
+  cá voi vươn mình rồi phun nước từ lỗ thở trên đầu; cũng phun khi vui / chào / cổ vũ.
+- **Tiếp đất bắn nước** (chế độ Chill): nhân vật nổi rơi mạnh xuống mặt đất / thanh tiêu đề cửa sổ (bị thả từ trên
+  cao, rơi khỏi cửa sổ) thì bẹp người, nước bắn tung hai bên thành vũng rồi nhỏ dần. Bước hụt một chút hay leo lên
+  tới mép cửa sổ thì không bắn. Gói nhân vật tự vẽ có thể thêm trạng thái `land`; thiếu thì đứng yên như cũ.
+  Icon app và gói mẫu (Giao diện → Tự vẽ nhân vật) dùng hình mới.
+- Giao diện đổi sang tông xanh biển (sáng và tối) cho hợp với nhân vật; chữ phụ đậm hơn, dễ đọc hơn.
+- Cài đặt → Khi làm việc: các tuỳ chọn bấm chính xác & tự gỡ kẹt gom vào mục **Nâng cao** thu gọn.
+
+### Sửa lỗi
+- Trang Giao diện: bấm chọn Sáng / Tối báo lỗi và không đổi được (trùng tên với nút chế độ Chill / Làm việc).
+- Nút "Xem trò chuyện cũ" trong nhật ký ký ức tự tạo thư mục nếu chưa có thay vì không làm gì.
+
+### Bên trong
+- `agent.py`: bốn chế độ dùng chung một khung bước (gọi AI, đọc trạng thái, hỏi bạn, kết thúc) thay vì mỗi chế độ
+  tự chép lại; lời nhắn gửi AI giữ nguyên từng chữ.
+- `app.py` tách các trang Trò chuyện, Công việc, Kết nối AI, Cài đặt sang `chat_ui.py`, `tasks_ui.py`, `api_ui.py`,
+  `settings_ui.py`. Giới hạn các ô số chỉ khai báo một lần ở `config.LIMITS`.
+- Cách đóng gói exe nằm trong `FishyuHoshi.spec`, dùng chung cho `build.bat`, CI và Release.
+
 ## 3.1.1
 
 ### Sửa lỗi
