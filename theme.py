@@ -5,24 +5,24 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-PALETTES = {
+PALETTES = {  # tông xanh biển cho hợp với nhân vật cá voi
     "light": {
-        "bg": "#f3f4f8", "surface": "#ffffff", "surface2": "#eef0f5", "hover": "#e4e7ef",
-        "border": "#dfe2ea", "text": "#1c2230", "muted": "#687084", "faint": "#9aa1b1",
-        "accent": "#5b57d9", "accent_hover": "#4b47c6", "accent_soft": "#ecebfc", "on_accent": "#ffffff",
+        "bg": "#f2f6fa", "surface": "#ffffff", "surface2": "#eaf1f7", "hover": "#dde8f2",
+        "border": "#d6e0ea", "text": "#142235", "muted": "#5d6b7e", "faint": "#94a2b3",
+        "accent": "#0e74c4", "accent_hover": "#0a5fa3", "accent_soft": "#e2f0fb", "on_accent": "#ffffff",
         "success": "#16915a", "success_soft": "#e3f5ec", "warning": "#b8730a", "warning_soft": "#fbf0dc",
         "danger": "#cf3f3f", "danger_soft": "#fbe6e6", "info": "#2f6fd6", "info_soft": "#e4eefc",
-        "sidebar": "#ffffff", "bubble_me": "#5b57d9", "bubble_me_text": "#ffffff",
-        "bubble_ai": "#eef0f5", "bubble_ai_text": "#1c2230", "log_bg": "#fbfbfd",
+        "sidebar": "#ffffff", "bubble_me": "#0e74c4", "bubble_me_text": "#ffffff",
+        "bubble_ai": "#eaf1f7", "bubble_ai_text": "#142235", "log_bg": "#f9fbfd",
     },
     "dark": {
-        "bg": "#14161c", "surface": "#1d2028", "surface2": "#262a34", "hover": "#2e3340",
-        "border": "#30353f", "text": "#e6e8ee", "muted": "#9ba2b3", "faint": "#6d7484",
-        "accent": "#8682f5", "accent_hover": "#9a97ff", "accent_soft": "#2a2a4a", "on_accent": "#101018",
+        "bg": "#0f151c", "surface": "#17202a", "surface2": "#1f2a36", "hover": "#283545",
+        "border": "#2a3644", "text": "#e4ebf2", "muted": "#98a6b6", "faint": "#66768a",
+        "accent": "#4db1f2", "accent_hover": "#6cc1f7", "accent_soft": "#12304a", "on_accent": "#06131f",
         "success": "#3cc486", "success_soft": "#16332a", "warning": "#e3a33a", "warning_soft": "#3a2e17",
         "danger": "#f06b6b", "danger_soft": "#3d1f22", "info": "#6aa0ff", "info_soft": "#1c2a44",
-        "sidebar": "#191b22", "bubble_me": "#6d69e8", "bubble_me_text": "#ffffff",
-        "bubble_ai": "#262a34", "bubble_ai_text": "#e6e8ee", "log_bg": "#181a21",
+        "sidebar": "#131b24", "bubble_me": "#1f86d1", "bubble_me_text": "#ffffff",
+        "bubble_ai": "#1f2a36", "bubble_ai_text": "#e4ebf2", "log_bg": "#121a22",
     },
 }
 

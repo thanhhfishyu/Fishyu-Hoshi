@@ -92,6 +92,37 @@ class BrainTests(unittest.TestCase):
         run(b, (900, 380), 3, windows=())
         self.assertEqual(b.y, 1040)
 
+    def test_hard_landing_splashes_then_stands_still(self):
+        b = self.new(900)
+        run(b, (900, 1000), 0.2)
+        b.grab((900, 950))                           # nhấc lên cao hơn thanh tiêu đề ~110px rồi thả
+        run(b, (900, 200), 0.5)
+        b.release()
+        segs, walls = build_world([WIN], AREA)
+        b.set_world(segs, walls)
+        t, seen = 0.0, []
+        while b.phys != "stand" and t < 3:          # rơi tới khi chạm thanh tiêu đề
+            b.update(1 / 30, (900, 300), now=t)
+            t += 1 / 30
+        self.assertEqual((b.anim, b.y), ("land", 400))
+        x = b.x
+        for _ in range(int(0.5 * 30)):              # đang tiếp đất: đứng yên dù chuột ở xa
+            b.update(1 / 30, (1250, 380), now=t)
+            seen.append(b.anim)
+            t += 1 / 30
+        self.assertEqual(set(seen), {"land"})
+        self.assertEqual(b.x, x)
+        run(b, (1250, 380), 1.0)
+        self.assertNotEqual(b.anim, "land")
+
+    def test_small_step_and_climbing_up_do_not_splash(self):
+        b = run(self.new(200), (900, 380), 8)        # leo lên thanh tiêu đề: không bắn nước
+        self.assertEqual(b.y, 400)
+        self.assertEqual(b.landing, 0.0)
+        b.vy = 300.0                                 # chạm đất chậm (bước hụt một chút)
+        b._land(b.surface, splash=b.vy >= 600.0)
+        self.assertEqual((b.anim, b.landing), ("idle", 0.0))
+
 
 
 
@@ -105,6 +136,8 @@ class SkinFallbackTests(unittest.TestCase):
         self.assertEqual(sk.spec("type")[0], "work")
         self.assertEqual(sk.spec("fall")[0], "idle")
         self.assertEqual(sk.spec("sit")[0], "idle")
+        self.assertEqual(sk.spec("land")[0], "idle")    # gói tự vẽ chưa có cảnh tiếp đất: đứng yên như cũ
+        self.assertEqual(len(skins.builtin().frames("land")[0]), 11)
         self.assertEqual(skins.builtin().facing, "left")
 
     def test_per_state_facing_parsed(self):

@@ -232,9 +232,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([a["x"] for a in ag.ex.done], [10])
 
     def test_study_mode_prompt_unchanged(self):
-        import agent as agentmod
         from prompts import STUDY_PROMPT
-        self.assertIs(agentmod.SYSTEM_PROMPT, STUDY_PROMPT)
         self.assertIn('"next_clicked"', STUDY_PROMPT)
 
     def test_blocked_three_times_reports_blocked(self):

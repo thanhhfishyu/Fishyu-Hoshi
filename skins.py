@@ -32,12 +32,12 @@ FORMAT = 1
 BUILTIN_ID = "fishyu"
 STATE_NAMES = ["idle", "talk", "think", "work", "happy", "sad", "ask", "sleep", "wave"]
 # trạng thái của nhân vật nổi trên màn hình (chế độ Chill) — đều tuỳ chọn
-PET_STATES = ["walk", "climb", "fall", "drag", "type", "sit"]
+PET_STATES = ["walk", "climb", "fall", "land", "drag", "type", "sit"]
 # trạng thái tương tác (xoa đầu, chọc, cho ăn, chơi…) — đều tuỳ chọn
 INTERACT_STATES = ["pat", "poke", "eat", "dance", "cheer", "stretch", "yawn"]
 ALL_STATES = STATE_NAMES + PET_STATES + INTERACT_STATES
 # thiếu trạng thái thì thử lần lượt các trạng thái thay thế, cuối cùng là idle
-FALLBACK = {"walk": ["idle"], "climb": ["walk"], "fall": ["drag"], "drag": ["fall"], "type": ["work"],
+FALLBACK = {"walk": ["idle"], "climb": ["walk"], "fall": ["drag"], "land": [], "drag": ["fall"], "type": ["work"],
             "sit": [], "work": [], "sleep": [], "wave": ["happy"],
             "pat": ["happy"], "poke": ["sad"], "eat": ["happy"], "dance": ["happy"], "cheer": ["happy"],
             "stretch": ["idle"], "yawn": ["sleep"]}
@@ -54,6 +54,7 @@ STATE_HELP = {
     "walk": "đi bộ / chạy theo chuột (vẽ nhân vật quay mặt theo hướng đi)",
     "climb": "leo lên cạnh cửa sổ (vẽ nhân vật bám tường, tường ở phía mặt nhân vật)",
     "fall": "rơi xuống",
+    "land": "tiếp đất sau khi rơi (chạy một lần, vd. bắn nước / bụi tung lên)",
     "drag": "bị bạn nhấc lên bằng chuột (lơ lửng, đung đưa)",
     "type": "nhìn xuống bàn phím khi bạn gõ",
     "sit": "ngồi nghỉ",
@@ -207,7 +208,7 @@ class Skin:
             else:
                 im = self.frames("idle")[0][0]
                 self._cache[key] = _round(_fit(im.crop(im.getbbox() or (0, 0, im.width, im.height)), size, size,
-                                               bg=(236, 235, 252, 255)))
+                                               bg=(224, 240, 252, 255)))
         return self._cache[key]
 
     def icon_image(self, size: int = 256) -> Image.Image:
@@ -260,7 +261,7 @@ def scale_frame(im: Image.Image, height: int) -> Image.Image:
 # --------------------------------------------------------------------------- đọc skin.json
 def builtin() -> Skin:
     return Skin(id=BUILTIN_ID, name="Fishyu", root=None, author="Fishyu", version="1",
-                description="Chú cá nhỏ chăm chỉ — nhân vật có sẵn.",
+                description="Chú cá voi nhỏ chăm chỉ — nhân vật có sẵn.",
                 states={n: StateSpec("builtin", fps=mascot.STATES[n][1]) for n in ALL_STATES},
                 facing=mascot.FACING,
                 persona={"name": "Fishyu", "personality": "Vui vẻ, chăm chỉ, hơi tinh nghịch, luôn động viên.",
@@ -494,7 +495,7 @@ def remove(skin_id: str) -> None:
 # --------------------------------------------------------------------------- gói mẫu
 TEMPLATE_README = """# Gói nhân vật mẫu cho Fishyu
 
-Thư mục này là một gói giao diện hoàn chỉnh (đang dùng nhân vật chú cá Fishyu). Vẽ nhân vật của bạn đè lên
+Thư mục này là một gói giao diện hoàn chỉnh (đang dùng nhân vật cá voi Fishyu). Vẽ nhân vật của bạn đè lên
 các ảnh, giữ nguyên tên thư mục và tên file, rồi trong app vào **Giao diện → Thêm từ thư mục** và chọn thư mục này.
 Muốn chia sẻ cho người khác: nén cả thư mục thành .zip rồi đổi đuôi thành **.fishyu**.
 
@@ -514,7 +515,7 @@ Chúng tuỳ chọn: thiếu thì app dùng trạng thái gần giống (walk �
 
 ## Hướng mặt
 `character.facing` trong skin.json cho biết nhân vật trong ảnh đang **quay mặt về phía nào** (`"left"` hoặc
-`"right"`). Chỉ cần vẽ một hướng — khi đi về phía ngược lại app tự lật ảnh. Chú cá mẫu quay sang trái
+`"right"`). Chỉ cần vẽ một hướng — khi đi về phía ngược lại app tự lật ảnh. Cá voi mẫu quay sang trái
 (`"facing": "left"`); nếu nhân vật của bạn quay sang phải thì sửa thành `"right"`.
 Trạng thái `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới.
 
@@ -563,8 +564,8 @@ def export_template(dest_parent: str, name: str = "Nhân vật của tôi") -> s
         "character": {"size": [512, 512], "anchor": "bottom", "facing": mascot.FACING, "states": states},
         "theme": {
             "default": "light",
-            "light": {"accent": "#5b57d9", "accent_soft": "#ecebfc", "bubble_me": "#5b57d9"},
-            "dark": {"accent": "#8682f5", "accent_soft": "#2a2a4a", "bubble_me": "#6d69e8"},
+            "light": {"accent": "#0e74c4", "accent_soft": "#e2f0fb", "bubble_me": "#0e74c4"},
+            "dark": {"accent": "#4db1f2", "accent_soft": "#12304a", "bubble_me": "#1f86d1"},
         },
         "persona": {
             "name": name,
@@ -590,12 +591,12 @@ def _guide() -> Image.Image:
     from PIL import ImageDraw
     im = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rectangle((24, 24, 487, 495), outline=(91, 87, 217, 120), width=2)           # vùng an toàn
-    d.line((256, 0, 256, 511), fill=(91, 87, 217, 110), width=1)                    # trục giữa
+    d.rectangle((24, 24, 487, 495), outline=(14, 116, 196, 120), width=2)           # vùng an toàn
+    d.line((256, 0, 256, 511), fill=(14, 116, 196, 110), width=1)                    # trục giữa
     d.line((0, 496, 511, 496), fill=(230, 80, 120, 200), width=3)                   # mặt đất (chân chạm đây)
     d.ellipse((246, 486, 266, 506), outline=(230, 80, 120, 220), width=3)           # điểm neo chân
     d.text((30, 470), "chan cham duong do", fill=(230, 80, 120, 220))
-    d.text((262, 30), "truc giua", fill=(91, 87, 217, 200))
+    d.text((262, 30), "truc giua", fill=(14, 116, 196, 200))
     return im
 
 

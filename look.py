@@ -76,7 +76,7 @@ class LookMixin:
         mk = card(body, self.theme)
         mk.outer.pack(fill="x", pady=(0, 12))
         ttk.Label(mk, text="Tự vẽ nhân vật", style="CardH2.TLabel").pack(anchor="w")
-        ttk.Label(mk, text="Tạo một gói mẫu đầy đủ (khung hình của chú cá Fishyu, skin.json điền sẵn, hướng dẫn). "
+        ttk.Label(mk, text="Tạo một gói mẫu đầy đủ (khung hình của cá voi Fishyu, skin.json điền sẵn, hướng dẫn). "
                   "Vẽ nhân vật của bạn đè lên các ảnh — PNG nền trong suốt 512×512, nhân vật đứng giữa, chân sát "
                   "mép dưới — rồi bấm \"Thêm từ thư mục\". Xong có thể đóng gói thành .fishyu để chia sẻ.",
                   style="CardMuted.TLabel", wraplength=640, justify="left").pack(anchor="w", pady=(2, 10))
@@ -94,7 +94,7 @@ class LookMixin:
         r2.pack(anchor="w", pady=(6, 0))
         for val, label in (("light", "Sáng"), ("dark", "Tối")):
             ttk.Radiobutton(r2, text=label, value=val, variable=self.v_mode, style="Card.TRadiobutton",
-                            command=self._set_mode).pack(side="left", padx=(0, 16))
+                            command=self._set_theme_mode).pack(side="left", padx=(0, 16))
 
     def _skin_row(self, parent, s: skins.Skin, i: int):
         c = self.theme.c
@@ -167,7 +167,7 @@ class LookMixin:
             self._rebuild()
             self.show_page("look")
 
-    def _set_mode(self):
+    def _set_theme_mode(self):
         mode = self.v_mode.get()
         if mode != self.theme.name:
             self._read_from_ui(silent=True)
@@ -261,9 +261,3 @@ class LookMixin:
         extra = ("\nLưu ý: " + " ".join(warnings)) if warnings else ""
         self.notifier.notify("success", f"Đã đóng gói \"{sk.name}\"", out + extra, force=True,
                              actions=[("Mở thư mục", lambda: self._open_path(os.path.dirname(out)))])
-
-    def _open_path(self, path: str):
-        try:
-            os.startfile(path)  # type: ignore[attr-defined]
-        except (AttributeError, OSError):
-            pass

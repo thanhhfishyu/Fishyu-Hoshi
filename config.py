@@ -36,6 +36,18 @@ OPENAI_MODEL_HINTS = {
 }
 
 
+# Ô số trong Cài đặt: trường → (kiểu, nhỏ nhất, lớn nhất). Giao diện dùng chung bảng này cho ô chọn số
+# và khi lưu (giá trị ngoài khoảng bị kéo về mép).
+LIMITS = {
+    "wpm_min": (int, 5, 200), "wpm_max": (int, 5, 200), "min_interval": (float, 0, 120),
+    "max_steps": (int, 10, 5000), "max_pages": (int, 1, 999), "max_restarts": (int, 1, 20),
+    "start_delay": (int, 0, 30), "general_max_steps": (int, 5, 2000), "notify_seconds": (int, 2, 60),
+    "pet_size": (int, 60, 400), "break_every": (int, 15, 240), "focus_minutes": (int, 5, 120),
+    "short_break_minutes": (int, 1, 30), "long_break_minutes": (int, 5, 60), "voice_rate": (int, -50, 50),
+    "listen_max_seconds": (int, 10, 600), "browser_idle_minutes": (int, 5, 240),
+}
+
+
 def config_dir() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     d = os.path.join(base, APP_NAME)
@@ -67,7 +79,7 @@ class Config:
     extra_instructions: str = ""        # ghi chú chung cho chế độ Học tập
     region: list | None = None          # [left, top, width, height] theo pixel thật
 
-    # ---- 2.x: trợ lý / đồng nghiệp
+    # ---- trợ lý / đồng nghiệp
     user_name: str = ""                 # AI gọi bạn bằng tên này
     assistant_name: str = "Fishyu"
     persona: str = ""                   # tính cách / cách nói chuyện mong muốn
@@ -75,14 +87,14 @@ class Config:
     start_delay: int = 3                # đếm ngược (giây) trước khi bắt đầu một việc
     general_max_steps: int = 120        # số bước tối đa mặc định cho "Việc chung"
 
-    # ---- 2.x: thông báo nổi
+    # ---- thông báo nổi
     notify_enabled: bool = True
     notify_seconds: int = 7             # thời gian tự ẩn (câu hỏi thì không tự ẩn)
     notify_progress: bool = False       # báo cả mỗi lần sang trang / tự khởi động lại
     notify_sound: bool = True
     notify_chat: bool = True            # báo khi trợ lý trả lời mà bạn đang ở cửa sổ khác
 
-    # ---- 2.1: nhân vật chi tiết & trí nhớ
+    # ---- nhân vật chi tiết & trí nhớ
     assistant_pronouns: str = ""        # cách xưng hô, vd "em - anh", "tớ - cậu"
     assistant_likes: str = ""           # thích ăn gì, thích làm gì
     assistant_strengths: str = ""       # sở trường
@@ -91,7 +103,7 @@ class Config:
     memory_enabled: bool = True         # cho trợ lý tự ghi nhớ điều về bạn qua trò chuyện
     memory_compact: bool = True         # 2.4: mỗi 7 ngày nén trò chuyện cũ thành nhật ký ký ức, gộp trí nhớ trùng
 
-    # ---- 2.1: làm việc với ứng dụng khác, bảng theo dõi, giao diện
+    # ---- làm việc với ứng dụng khác, bảng theo dõi, giao diện
     allow_apps: bool = True             # Việc chung: cho mở / chuyển ứng dụng
     fit_windows: bool = True            # mở xong thì đưa cửa sổ vào khớp vùng làm việc
     share_window_list: bool = True      # gửi kèm tên các cửa sổ đang mở để AI biết chuyển sang đâu
@@ -104,17 +116,17 @@ class Config:
     use_uia: bool = True                # Việc chung: đọc cấu trúc giao diện (UI Automation) để bấm chính xác
     listen_enabled: bool = True         # 2.5: được nghe âm thanh máy phát (bài nghe, video, tin nhắn thoại) khi việc cần
     listen_max_seconds: int = 180       # nghe tối đa mỗi lần (giây)
-    # ---- 3.0: bấm chính xác
+    # ---- bấm chính xác
     mark_clicks: bool = True            # vẽ vòng đỏ chỗ vừa bấm lên ảnh bước sau để AI tự chỉnh
     mark_elements: bool = True          # Việc chung: đánh số phần tử giao diện lên ảnh (khớp với danh sách id)
     verify_drops: bool = True           # thả không ăn thì tự thử quanh ô đích và nhớ chỗ lệch cho app / trang đó
     coord_modes: dict = field(default_factory=dict)  # model → cách viết toạ độ đo được ("swap" / "pixels")
-    # ---- 3.1: trình duyệt ngầm
+    # ---- trình duyệt ngầm
     browser_channel: str = "auto"       # "auto" (Edge → Chrome) | "msedge" | "chrome"
     browser_mute: bool = True           # tắt tiếng trình duyệt của trợ lý với bạn
     browser_idle_minutes: int = 20      # rảnh bao lâu thì đóng trình duyệt cho nhẹ máy
 
-    # ---- 2.2: nhân vật nổi trên màn hình
+    # ---- nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không
     pet_mode: str = "chill"             # "chill" = nhân vật nổi chơi cùng bạn | "work" = chỉ làm việc, ẩn nhân vật
     pet_size: int = 150                 # px
@@ -122,7 +134,7 @@ class Config:
     pet_climb: bool = True              # leo lên cạnh cửa sổ khi chuột ở cao
     pet_watch_keys: bool = True         # nhìn xuống bàn phím khi bạn gõ (chỉ biết lúc gõ, không biết gõ gì)
 
-    # ---- 2.3: người bạn đồng hành
+    # ---- người bạn đồng hành
     companion_enabled: bool = True      # chào hỏi, nhắc nghỉ / uống nước / đi ngủ, AI thỉnh thoảng hỏi thăm
     checkin_level: str = "normal"       # AI hỏi thăm: "off" | "low" | "normal" | "high"
     activity_enabled: bool = True       # ghi tên cửa sổ + thời gian bạn dùng (chỉ lưu trên máy, không chụp màn hình)
@@ -136,7 +148,7 @@ class Config:
     long_break_minutes: int = 15
     focus_auto_break: bool = True       # hết lượt tập trung thì tự đếm giờ nghỉ
 
-    # ---- 2.3: giọng nói
+    # ---- giọng nói
     voice_enabled: bool = False         # đọc to câu trả lời của trợ lý
     voice_name: str = "vi-VN-HoaiMyNeural"
     voice_rate: int = 0                 # % nhanh / chậm hơn, -50..50

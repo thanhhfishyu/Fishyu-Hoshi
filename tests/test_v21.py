@@ -122,7 +122,7 @@ class SkinTests(unittest.TestCase):
         self.assertEqual(sk.id, "sakura-chan")
         self.assertEqual(warnings, [])
         self.assertEqual(sk.persona["name"], "Sakura Chan")
-        self.assertEqual(sk.theme["light"]["accent"], "#5b57d9")
+        self.assertEqual(sk.theme["light"]["accent"], "#0e74c4")
         with self.assertRaises(skins.SkinExists):
             skins.install(folder)
         out = skins.pack(folder, os.path.join(self.tmp, "sakura.fishyu"))

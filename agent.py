@@ -1,26 +1,29 @@
 """Vòng lặp làm việc: chụp vùng -> hỏi AI -> thực hiện thao tác -> lặp lại.
 
-Ba chế độ:
-- "study"   — tự học (giữ nguyên cách làm của bản 1.x): làm hết trang rồi bấm sang trang mới.
+Bốn chế độ:
+- "study"   — tự học: làm hết trang rồi bấm sang trang mới.
 - "general" — việc bất kỳ người dùng giao: tự làm trên màn hình, hỏi lại khi cần, báo cáo khi xong.
+- "browser" — như "general" nhưng trong trình duyệt ngầm của trợ lý (không đụng chuột / bàn phím thật).
 - "tools"   — làm thẳng trên file trong một thư mục: không chụp màn hình, đọc / sửa file
               và chạy đoạn Python; mọi thay đổi đều chờ bạn duyệt.
 """
 from __future__ import annotations
 
+import io
 import os
 import queue
 import threading
 import time
 from collections import deque
 
+from PIL import Image
+
 import capture
 from actions import ALLOWED_KEYS, GENERAL_KEYS, Executor, OutOfRegion, Stopped
 from llm import LLMError, QuotaError, complete_with_retry, extract_json, make_client
-from prompts import STUDY_PROMPT, TOOLS_AUDIO_NOTE, general_prompt, tools_prompt, with_listening
+from prompts import (STUDY_PROMPT, TOOLS_AUDIO_NOTE, browser_prompt, general_prompt, tools_prompt,
+                     with_listening)
 
-# giữ tên cũ để mã/bản vá viết cho 1.x vẫn import được
-SYSTEM_PROMPT = STUDY_PROMPT
 AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".webm", ".opus", ".aiff"}
 
 VALID_STATUS = {"working", "next_clicked", "all_done", "blocked"}
@@ -37,6 +40,10 @@ class Finished(Exception):
     def __init__(self, status: str, report: str):
         super().__init__(report)
         self.status, self.report = status, report
+
+
+class _BadReply(Exception):
+    """AI trả lời sai định dạng: ghi vào nhật ký bước rồi hỏi lại ở bước sau."""
 
 
 def _noop(*_a, **_k):
@@ -70,12 +77,15 @@ class Agent(threading.Thread):
         self.fatal = False                         # dừng vì lỗi kết nối AI (key / model / hạn mức)
         self.ex = None
         self.ws = None
-        self.browser = browser                     # 3.1: phiên trình duyệt ngầm dùng chung (chế độ "browser")
+        self.browser = browser                     # phiên trình duyệt ngầm dùng chung (chế độ "browser")
         self._own_browser = False
         self.web = None
         self.listened = False
         self.answers: list[tuple[str, str]] = []   # (câu hỏi, câu trả lời) — không bao giờ bị quên
         self._elements_text = ""
+        self._prev_thumb = None                    # ảnh nhỏ của bước trước để biết màn hình có đổi không
+        self._unchanged = 0
+        self._ai_secs = 0.0
 
     # ------------------------------------------------------------------ điều khiển từ giao diện
     def stop(self):
@@ -130,23 +140,27 @@ class Agent(threading.Thread):
         except Exception:  # noqa: BLE001 — lỗi giao diện không được làm hỏng việc đang chạy
             pass
 
+    def _wait_for(self, q: queue.Queue):
+        """Chờ một phản hồi của người dùng trong hàng đợi (hoặc tới khi bị dừng)."""
+        while True:
+            if self.stop_event.is_set():
+                raise Stopped()
+            try:
+                return q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+
     def _ask(self, question: str) -> str:
         """Dừng lại hỏi người dùng, chờ tới khi có câu trả lời (hoặc bị dừng)."""
         self.waiting_question = question
         self.log(f"❓ Hỏi bạn: {question}")
         self._event("question", question)
         try:
-            while True:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                try:
-                    ans = self._answers.get(timeout=0.2)
-                except queue.Empty:
-                    continue
-                self.log(f"↩ Bạn trả lời: {ans}")
-                self.answers.append((question, ans))
-                self._event("answered", ans)
-                return ans
+            ans = self._wait_for(self._answers)
+            self.log(f"↩ Bạn trả lời: {ans}")
+            self.answers.append((question, ans))
+            self._event("answered", ans)
+            return ans
         finally:
             self.waiting_question = ""
 
@@ -182,57 +196,86 @@ class Agent(threading.Thread):
             if self.on_finish:
                 self.on_finish()
 
+    def _drag_memory(self):
+        """Bộ nhớ chỗ thả lệch theo app / trang (None nếu tắt hoặc không mở được)."""
+        if not self.cfg.verify_drops:
+            return None
+        try:
+            import dragmem
+            return dragmem.DragMemory()
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _setup_tools(self):
+        import filetools
+        try:
+            self.ws = filetools.Workspace(getattr(self.task, "workspace", ""), self.title, self.log)
+        except filetools.ToolError as e:
+            raise Finished("failed", str(e)) from e
+        self.log(f"▶ Bắt đầu [làm với file] {self.title} — thư mục {self.ws.root}, model {self.cfg.model}")
+        return self._loop_tools
+
+    def _setup_browser(self):
+        import browser as br
+        import webact
+        cfg = self.cfg
+        if self.browser is None:
+            self.browser = br.BrowserSession(lambda: cfg, self.log)
+            self._own_browser = True
+        try:
+            self.browser.start()
+        except br.BrowserError as e:
+            raise Finished("failed", f"không mở được trình duyệt của trợ lý: {e}") from e
+        self.web = webact.WebExecutor(self.browser, self.log, self.stop_event, self._drag_memory(),
+                                      cfg.coord_mode(), fast=cfg.fast_mode)
+        self.log(f"▶ Bắt đầu [trình duyệt ngầm] {self.title} — {self.browser.channel}, model {cfg.model}")
+        return self._loop_browser
+
+    def _setup_screen(self):
+        cfg = self.cfg
+        general = self.mode == "general"
+        self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
+                           fast=cfg.fast_mode, input_busy=self.input_busy,
+                           allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
+                           allow_apps=general and bool(cfg.allow_apps),
+                           fit_windows=bool(cfg.fit_windows))
+        self._setup_precision()
+        mode_label = "việc chung" if general else "học tập"
+        self.log(f"▶ Bắt đầu [{mode_label}] {self.title} — vùng {self.region}, model {cfg.model}, "
+                 f"suy nghĩ: {cfg.reasoning}, ảnh {cfg.image_max_width}px"
+                 f"{', chế độ nhanh' if cfg.fast_mode else ''}")
+        return self._loop_general if general else self._loop
+
+    def _restart_note(self, why: str) -> str:
+        why = why[:200]
+        if self.mode == "tools":
+            return (f"NOTE: the previous attempt got stuck ({why}). Your step memory was reset; "
+                    "files you already changed are still changed. List the workspace again, check what is "
+                    "already done and continue with a different approach.")
+        if self.mode == "study":
+            return (f"NOTE: the previous attempt on this page got stuck ({why}). Your memory "
+                    "was reset. Look at the screenshot carefully and decide fresh what is still "
+                    "undone. If something you did earlier seems to have had no effect, use a "
+                    "different method (for drag & drop: the click-item-then-click-target fallback; "
+                    "for dropdown blanks: click the blank, then pick the option).")
+        return (f"NOTE: the previous attempt got stuck ({why}). Your step memory was "
+                "reset. Look at the screenshot carefully, work out what is already done and "
+                "what remains, and use a different method than before. If you cannot make "
+                "progress, ask the user (need_user) or report blocked.")
+
     def _supervise(self) -> tuple[str, str]:
         """Chạy vòng lặp; khi bị kẹt thì tự 'bật lại' (xoá trí nhớ, nhìn lại màn hình từ đầu)."""
         cfg = self.cfg
         self.client = make_client(cfg)
-        general = self.mode == "general"
         self.page, self.step = 1, 0
         self.last_call = 0.0
         self.max_steps = int(getattr(self.task, "max_steps", 0) or 0) or (
             cfg.max_steps if self.mode == "study" else cfg.general_max_steps)
-        if self.mode == "tools":
-            import filetools
-            try:
-                self.ws = filetools.Workspace(getattr(self.task, "workspace", ""), self.title, self.log)
-            except filetools.ToolError as e:
-                return "failed", str(e)
-            self.log(f"▶ Bắt đầu [làm với file] {self.title} — thư mục {self.ws.root}, model {cfg.model}")
-            loop = self._loop_tools
-        elif self.mode == "browser":
-            import browser as br
-            import webact
-            if self.browser is None:
-                self.browser = br.BrowserSession(lambda: cfg, self.log)
-                self._own_browser = True
-            try:
-                self.browser.start()
-            except br.BrowserError as e:
-                return "failed", f"không mở được trình duyệt của trợ lý: {e}"
-            mem = None
-            if getattr(cfg, "verify_drops", True):
-                try:
-                    import dragmem
-                    mem = dragmem.DragMemory()
-                except Exception:  # noqa: BLE001
-                    mem = None
-            self.web = webact.WebExecutor(self.browser, self.log, self.stop_event, mem,
-                                          cfg.coord_mode() if hasattr(cfg, "coord_mode") else "normal",
-                                          fast=cfg.fast_mode)
-            self.log(f"▶ Bắt đầu [trình duyệt ngầm] {self.title} — {self.browser.channel}, model {cfg.model}")
-            loop = self._loop_browser
-        else:
-            self.ex = Executor(self.region, self.stop_event, cfg.wpm_min, cfg.wpm_max, self.log,
-                               fast=cfg.fast_mode, input_busy=self.input_busy,
-                               allowed_keys=GENERAL_KEYS if general else ALLOWED_KEYS,
-                               allow_apps=general and bool(getattr(cfg, "allow_apps", True)),
-                               fit_windows=bool(getattr(cfg, "fit_windows", True)))
-            self._setup_precision()
-            mode_label = "việc chung" if general else "học tập"
-            self.log(f"▶ Bắt đầu [{mode_label}] {self.title} — vùng {self.region}, model {cfg.model}, "
-                     f"suy nghĩ: {cfg.reasoning}, ảnh {cfg.image_max_width}px"
-                     f"{', chế độ nhanh' if cfg.fast_mode else ''}")
-            loop = self._loop_general if general else self._loop
+        setup = {"tools": self._setup_tools, "browser": self._setup_browser}.get(self.mode, self._setup_screen)
+        try:
+            loop = setup()
+        except Finished as f:
+            return f.status, f.report
         self._event("started", self.title)
         restarts, restart_page, note = 0, self.page, ""
         while True:
@@ -254,43 +297,120 @@ class Agent(threading.Thread):
                 where = "trên trang này" if self.mode == "study" else "cho việc này"
                 self.log(f"↻ Tự khởi động lại ({restarts}/{cfg.max_restarts} {where}) — {why}")
                 self._event("restart", why)
-                if self.mode == "tools":
-                    note = (f"NOTE: the previous attempt got stuck ({why[:200]}). Your step memory was reset; "
-                            "files you already changed are still changed. List the workspace again, check what is "
-                            "already done and continue with a different approach.")
-                elif self.mode == "study":
-                    note = (f"NOTE: the previous attempt on this page got stuck ({why[:200]}). Your memory "
-                            "was reset. Look at the screenshot carefully and decide fresh what is still "
-                            "undone. If something you did earlier seems to have had no effect, use a "
-                            "different method (for drag & drop: the click-item-then-click-target fallback; "
-                            "for dropdown blanks: click the blank, then pick the option).")
-                else:
-                    note = (f"NOTE: the previous attempt got stuck ({why[:200]}). Your step memory was "
-                            "reset. Look at the screenshot carefully, work out what is already done and "
-                            "what remains, and use a different method than before. If you cannot make "
-                            "progress, ask the user (need_user) or report blocked.")
+                note = self._restart_note(why)
                 self._sleep(2.0)
 
-    # ------------------------------------------------------------------ dùng chung
-    def _observe(self, prev_thumb, unchanged_streak):
-        img = capture.grab(self.region)
-        th = capture.thumb(img)
-        changed = capture.changed(prev_thumb, th)
-        unchanged_streak = 0 if changed else unchanged_streak + 1
-        return img, th, changed, unchanged_streak
+    # ------------------------------------------------------------------ khung chung của một bước
+    def _begin_step(self) -> None:
+        if self.stop_event.is_set():
+            raise Stopped()
+        self._wait_if_paused()
+        self.step += 1
 
+    def _reset_change(self) -> None:
+        self._prev_thumb, self._unchanged = None, 0
+
+    def _track_change(self, img, what: str = "màn hình") -> bool:
+        """Màn hình / trang có đổi so với bước trước không; đứng yên 6 bước liền thì coi là kẹt."""
+        th = capture.thumb(img)
+        changed = capture.changed(self._prev_thumb, th)
+        self._unchanged = 0 if changed else self._unchanged + 1
+        self._prev_thumb = th
+        if self._unchanged >= 6:
+            raise Stuck(f"{what} không đổi sau 6 bước")
+        return changed
+
+    def _query(self, system: str, user_text: str, jpeg: bytes | None) -> dict:
+        """Gọi AI (giãn cách cho hợp quota) và đọc JSON trả về. Trả lời sai định dạng → _BadReply."""
+        wait = self.cfg.min_interval - (time.time() - self.last_call)
+        if wait > 0:
+            self._sleep(wait)
+        self.last_call = t0 = time.time()
+        try:
+            data = extract_json(complete_with_retry(self.client, system, user_text, jpeg, self.stop_event,
+                                                    self.log))
+        except QuotaError:
+            raise
+        except LLMError as e:
+            if self.stop_event.is_set():
+                raise Stopped()
+            self.log(f"⚠ {e}")
+            raise _BadReply(f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})") from e
+        self._ai_secs = time.time() - t0
+        return data
+
+    def _call_model(self, system: str, user_text: str, img):
+        """Như _query, kèm ảnh vùng màn hình (vẽ thêm vòng đỏ / số id) nếu có."""
+        jpeg = None
+        if img is not None:
+            jpeg, extra = self._prepare_image(img)
+            user_text += extra
+        return self._query(system, user_text, jpeg)
+
+    @staticmethod
+    def _status(data: dict, valid: set[str], aliases: dict[str, str], keys=("status",)) -> tuple[str, str]:
+        """(thought, status) từ câu trả lời của AI: lấy khoá đầu tiên có trong keys; status lạ thì đổi
+        theo aliases, không có thì "working"."""
+        thought = str(data.get("thought", "")).strip()
+        status = next((data[k] for k in keys if k in data), "working")
+        status = str(status).strip().lower()
+        if status not in valid:
+            status = aliases.get(status, "working")
+        return thought, status
+
+    def _ask_step(self, data: dict, thought: str, default: str) -> str:
+        """AI cần người dùng: hỏi, chờ trả lời, trả về dòng ghi vào nhật ký bước."""
+        question = str(data.get("question") or thought or default).strip()
+        ans = self._ask(question)
+        return f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}"
+
+    @staticmethod
+    def _settle(status: str, data: dict, thought: str, blocked_streak: int, done_text=None) -> int:
+        """Xong → Finished("done"); báo kẹt 3 lần liền → Finished("blocked"). Trả về số lần kẹt liên tiếp."""
+        report = str(data.get("report") or "").strip()
+        if status == "done":
+            text = report or thought or "Đã làm xong."
+            raise Finished("done", done_text(text) if done_text else text)
+        if status != "blocked":
+            return 0
+        blocked_streak += 1
+        if blocked_streak >= 3:
+            raise Finished("blocked", report or thought or "Không làm tiếp được.")
+        return blocked_streak
+
+    def _task_lines(self) -> list[str]:
+        """Phần đầu lời nhắn mỗi bước: việc được giao, câu đã hỏi & trả lời, điều biết về người dùng."""
+        t = self.task
+        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip()]
+        if self.answers:
+            lines.append("Questions you asked and the user's answers (always follow these):")
+            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
+        if self.memory.strip():
+            lines.append("What you know about the user (preferences to respect while working):")
+            lines.append(self.memory.strip())
+        return lines
+
+    @staticmethod
+    def _numbered_marks(raw, inside=lambda x, y: True, shift=(0, 0)) -> list:
+        """Vòng đỏ chỗ vừa bấm (tối đa 6), cú bấm đánh số 1, 2…; kéo thả giữ nhãn "from" / "to"."""
+        marks, n = [], 0
+        for kind, x, y in list(raw or [])[-6:]:
+            if not inside(x, y):
+                continue
+            if kind == "click":
+                n += 1
+            marks.append((str(n) if kind == "click" else kind, x - shift[0], y - shift[1]))
+        return marks
+
+    # ------------------------------------------------------------------ màn hình (Học tập, Việc chung)
     def _setup_precision(self) -> None:
-        """Bấm chính xác (3.0): cách model viết toạ độ (đo bằng "Kiểm tra bấm"), thử lại khi thả trượt."""
+        """Bấm chính xác: cách model viết toạ độ (đo bằng "Kiểm tra bấm"), thử lại khi thả trượt."""
         cfg, ex = self.cfg, self.ex
-        mode = cfg.coord_mode() if hasattr(cfg, "coord_mode") else "normal"
+        mode = cfg.coord_mode()
         ex.coord_mode = mode
-        ex.verify_drops = bool(getattr(cfg, "verify_drops", True))
+        ex.verify_drops = bool(cfg.verify_drops)
         if ex.verify_drops:
-            try:
-                import dragmem
-                ex.drag_memory = dragmem.DragMemory()
-            except Exception:  # noqa: BLE001
-                ex.drag_memory = None
+            ex.drag_memory = self._drag_memory()
         if mode != "normal":
             self.log(f"   (model {cfg.model} viết toạ độ kiểu \"{mode}\" — đã đo khi kiểm tra bấm, tự đổi lại)")
 
@@ -299,18 +419,12 @@ class Agent(threading.Thread):
         cfg, ex = self.cfg, self.ex
         left, top, w, h = self.region if self.region else (0, 0, img.width, img.height)
         marks, tags = [], []
-        if ex is not None and getattr(cfg, "mark_clicks", True):
-            n = 0
-            for kind, x, y in list(getattr(ex, "marks", None) or [])[-6:]:
-                if not (left <= x < left + w and top <= y < top + h):
-                    continue
-                if kind == "click":
-                    n += 1
-                marks.append((str(n) if kind == "click" else kind, x - left, y - top))
+        if ex is not None and cfg.mark_clicks:
+            marks = self._numbered_marks(getattr(ex, "marks", None),
+                                         lambda x, y: left <= x < left + w and top <= y < top + h, (left, top))
         if ex is not None:
             ex.marks = []
-        if (ex is not None and self.mode == "general" and getattr(cfg, "mark_elements", True)
-                and getattr(ex, "elements", None)):
+        if ex is not None and self.mode == "general" and cfg.mark_elements and getattr(ex, "elements", None):
             for e in ex.elements.values():
                 if e.kind in capture.TAG_KINDS:
                     x1, y1, x2, y2 = e.rect
@@ -328,19 +442,6 @@ class Agent(threading.Thread):
             lines.append("YELLOW NUMBER TAGS (drawn by the app) are the ids of the UI elements list — act on those "
                          "elements with click_element / set_text / select_element instead of coordinates.")
         return jpeg, "\n" + "\n".join(lines)
-
-    def _call_model(self, system: str, user_text: str, img):
-        cfg = self.cfg
-        wait = cfg.min_interval - (time.time() - self.last_call)  # giãn cách gọi API cho hợp quota
-        if wait > 0:
-            self._sleep(wait)
-        self.last_call = time.time()
-        jpeg = None
-        if img is not None:
-            jpeg, extra = self._prepare_image(img)
-            user_text += extra
-        raw = complete_with_retry(self.client, system, user_text, jpeg, self.stop_event, self.log)
-        return extract_json(raw)
 
     def _run_actions(self, data) -> list[str]:
         cfg, ex = self.cfg, self.ex
@@ -368,14 +469,26 @@ class Agent(threading.Thread):
             ex.notes = []
         return results
 
+    # ------------------------------------------------------------------ nghe
     def _listening_on(self) -> bool:
-        return bool(getattr(self.cfg, "listen_enabled", True))
+        return bool(self.cfg.listen_enabled)
+
+    def _listen_cap(self) -> int:
+        return int(self.cfg.listen_max_seconds or 180)
 
     def _system(self, base: str) -> str:
         """Lời nhắc gốc của chế độ (giữ nguyên) + phần hướng dẫn nghe nếu được bật."""
         if not self._listening_on():
             return base
-        return with_listening(base, int(getattr(self.cfg, "listen_max_seconds", 180) or 180))
+        return with_listening(base, self._listen_cap())
+
+    def _listen_seconds(self, a: dict) -> int:
+        """Số giây được nghe lần này: theo AI xin (mặc định 90), trong khoảng 3 … giới hạn ở Cài đặt."""
+        cap = self._listen_cap()
+        try:
+            return max(3, min(int(float(a.get("seconds") or 90)), cap))
+        except (TypeError, ValueError):
+            return min(90, cap)
 
     def _listen(self, a: dict) -> str:
         """Ghi tiếng máy đang phát (bấm nút phát nếu có x, y), chuyển thành chữ, trả về cho AI."""
@@ -383,11 +496,7 @@ class Agent(threading.Thread):
         import voice
         if not self._listening_on():
             return "FAILED listen: listening is turned off in settings — use subtitles or ask the user"
-        cap = int(getattr(self.cfg, "listen_max_seconds", 180) or 180)
-        try:
-            secs = max(3, min(int(float(a.get("seconds") or 90)), cap))
-        except (TypeError, ValueError):
-            secs = min(90, cap)
+        secs = self._listen_seconds(a)
         play = None
         if a.get("x") is not None and a.get("y") is not None:
             try:
@@ -444,7 +553,7 @@ class Agent(threading.Thread):
         self._event("listened", text[:200])
         return f"listen ({rec.seconds:.0f}s of audio, {why}){note}: TRANSCRIPT: {text[:3500] or '(empty)'}"
 
-    # ------------------------------------------------------------------ chế độ Học tập (1.x)
+    # ------------------------------------------------------------------ chế độ Học tập
     def _build_user_text(self, changed, history):
         lines = [f"Page #{self.page}, step #{self.step}.",
                  f"Screen changed since your last actions: {'yes' if changed else 'NO'}."]
@@ -458,47 +567,30 @@ class Agent(threading.Thread):
 
     def _loop(self, note: str) -> tuple[str, str]:
         cfg = self.cfg
+        system = self._system(STUDY_PROMPT)
         history: deque[str] = deque(maxlen=14)
         if note:
             history.append(note)
-        prev_thumb = None
-        unchanged_streak = 0
+        self._reset_change()
         blocked_streak = 0
 
         while self.step < self.max_steps:
-            if self.stop_event.is_set():
-                raise Stopped()
-            self._wait_if_paused()
-            self.step += 1
-
-            img, prev_thumb, changed, unchanged_streak = self._observe(prev_thumb, unchanged_streak)
-            if unchanged_streak >= 6:
-                raise Stuck("màn hình không đổi sau 6 bước")
-
-            user_text = self._build_user_text(changed, list(history))
-            t0 = time.time()
+            self._begin_step()
+            img = capture.grab(self.region)
+            changed = self._track_change(img)
             try:
-                data = self._call_model(self._system(STUDY_PROMPT), user_text, img)
-            except QuotaError:
-                raise
-            except LLMError as e:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                self.log(f"⚠ {e}")
-                history.append(f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})")
+                data = self._call_model(system, self._build_user_text(changed, list(history)), img)
+            except _BadReply as e:
+                history.append(str(e))
                 continue
+            thought, status = self._status(data, VALID_STATUS, {}, keys=("page_status",))
 
-            thought = str(data.get("thought", "")).strip()
-            status = str(data.get("page_status", "working")).strip().lower()
-            if status not in VALID_STATUS:
-                status = "working"
-
-            self.log(f"[Trang {self.page} · bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            self.log(f"[Trang {self.page} · bước {self.step} · AI {self._ai_secs:.1f}s] {thought}")
             self._event("step", thought, step=self.step, page=self.page)
             self._wait_if_paused()
             results = self._run_actions(data)
             if self.listened:
-                prev_thumb, unchanged_streak = None, 0
+                self._reset_change()
 
             history.append(f"step {self.step} [page {self.page}] status={status}; "
                            f"thought={thought[:160]}; actions={' | '.join(results) or 'none'}")
@@ -525,19 +617,12 @@ class Agent(threading.Thread):
 
     # ------------------------------------------------------------------ chế độ Việc chung
     def _general_user_text(self, changed, history) -> str:
-        t = self.task
-        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip()]
-        if self.answers:
-            lines.append("Questions you asked and the user's answers (always follow these):")
-            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
-        if self.memory.strip():
-            lines.append("What you know about the user (preferences to respect while working):")
-            lines.append(self.memory.strip())
+        lines = self._task_lines()
         if self._elements_text:
             lines.append("UI elements in your region (from the accessibility tree; prefer click_element / set_text / "
                          "select_element with these ids):")
             lines.append(self._elements_text)
-        if self.ex.allow_apps and getattr(self.cfg, "share_window_list", True):
+        if self.ex.allow_apps and self.cfg.share_window_list:
             import apps
             wins = apps.window_summary()
             if wins:
@@ -553,7 +638,7 @@ class Agent(threading.Thread):
         """Đọc phần tử giao diện của cửa sổ trong vùng (nếu bật và app hỗ trợ)."""
         self._elements_text = ""
         self.ex.elements = {}
-        if not getattr(self.cfg, "use_uia", True):
+        if not self.cfg.use_uia:
             return
         import uia
         if not uia.available():
@@ -575,47 +660,30 @@ class Agent(threading.Thread):
         history: deque[str] = deque(maxlen=16)
         if note:
             history.append(note)
-        prev_thumb = None
-        unchanged_streak = 0
+        self._reset_change()
         blocked_streak = 0
 
         while self.step < self.max_steps:
-            if self.stop_event.is_set():
-                raise Stopped()
-            self._wait_if_paused()
-            self.step += 1
-
-            img, prev_thumb, changed, unchanged_streak = self._observe(prev_thumb, unchanged_streak)
-            if unchanged_streak >= 6:
-                raise Stuck("màn hình không đổi sau 6 bước")
-
+            self._begin_step()
+            img = capture.grab(self.region)
+            changed = self._track_change(img)
             self._read_elements()
-            t0 = time.time()
             try:
                 data = self._call_model(system, self._general_user_text(changed, list(history)), img)
-            except QuotaError:
-                raise
-            except LLMError as e:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                self.log(f"⚠ {e}")
-                history.append(f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})")
+            except _BadReply as e:
+                history.append(str(e))
                 continue
-
-            thought = str(data.get("thought", "")).strip()
-            status = str(data.get("status", data.get("page_status", "working"))).strip().lower()
-            if status not in GENERAL_STATUS:
-                status = {"all_done": "done", "next_clicked": "working"}.get(status, "working")
-            self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            thought, status = self._status(data, GENERAL_STATUS, {"all_done": "done", "next_clicked": "working"},
+                                           keys=("status", "page_status"))
+            self.log(f"[Bước {self.step} · AI {self._ai_secs:.1f}s] {thought}")
             self._event("step", thought, step=self.step, status=status)
 
             if status == "need_user":
-                question = str(data.get("question") or thought or "Mình cần bạn xác nhận để làm tiếp.").strip()
                 if data.get("actions"):
                     self.log("   (bỏ qua các thao tác đi kèm câu hỏi — chờ bạn trả lời trước)")
-                ans = self._ask(question)
-                history.append(f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}")
-                prev_thumb, unchanged_streak, blocked_streak = None, 0, 0
+                history.append(self._ask_step(data, thought, "Mình cần bạn xác nhận để làm tiếp."))
+                self._reset_change()
+                blocked_streak = 0
                 continue
 
             self._wait_if_paused()
@@ -623,39 +691,20 @@ class Agent(threading.Thread):
             acts = data.get("actions") if isinstance(data.get("actions"), list) else []
             if self.listened or any(isinstance(a, dict) and str(a.get("type", "")).lower() in
                                     ("open_app", "switch_app") for a in acts):
-                prev_thumb, unchanged_streak = None, 0  # đổi cửa sổ / vừa nghe: tính lại từ đầu
+                self._reset_change()  # đổi cửa sổ / vừa nghe: tính lại từ đầu
             history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
                            f"actions={' | '.join(results) or 'none'}")
-
-            report = str(data.get("report") or "").strip()
-            if status == "done":
-                raise Finished("done", report or thought or "Đã làm xong.")
-            if status == "blocked":
-                blocked_streak += 1
-                if blocked_streak >= 3:
-                    raise Finished("blocked", report or thought or "Không làm tiếp được.")
-            else:
-                blocked_streak = 0
+            blocked_streak = self._settle(status, data, thought, blocked_streak)
         return "stopped", f"đạt giới hạn {self.max_steps} bước mà chưa xong"
 
-    # ------------------------------------------------------------------ trình duyệt ngầm (3.1)
-    def _prepare_web_image(self, snap) -> tuple[bytes, object, str]:
+    # ------------------------------------------------------------------ trình duyệt ngầm
+    def _prepare_web_image(self, snap, img) -> tuple[bytes, str]:
         """Ảnh trang gửi AI (vòng đỏ chỗ vừa bấm, số id phần tử) + lời giải thích."""
-        import io
-
-        from PIL import Image
         cfg, web = self.cfg, self.web
-        img = Image.open(io.BytesIO(snap.jpeg)).convert("RGB")
-        marks = []
-        if getattr(cfg, "mark_clicks", True):
-            n = 0
-            for kind, x, y in web.marks[-6:]:
-                if kind == "click":
-                    n += 1
-                marks.append((str(n) if kind == "click" else kind, x, y))
+        marks = self._numbered_marks(web.marks) if cfg.mark_clicks else []
         web.marks = []
         tags = []
-        if getattr(cfg, "mark_elements", True):
+        if cfg.mark_elements:
             for e in snap.elements:
                 x, y, w, h = e.rect
                 tags.append((e.id, (x, y, x + w, y + h)))
@@ -668,18 +717,11 @@ class Agent(threading.Thread):
                          "order (\"from\"/\"to\" = a drag).")
         if tags:
             lines.append("YELLOW NUMBER TAGS (drawn by the app) are the element ids from the list.")
-        return jpeg, img, "\n" + "\n".join(lines)
+        return jpeg, "\n" + "\n".join(lines)
 
     def _browser_user_text(self, snap, changed: bool, history) -> str:
         import browser as br
-        t = self.task
-        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip()]
-        if self.answers:
-            lines.append("Questions you asked and the user's answers (always follow these):")
-            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
-        if self.memory.strip():
-            lines.append("What you know about the user (preferences to respect while working):")
-            lines.append(self.memory.strip())
+        lines = self._task_lines()
         lines.append(f"PAGE: {snap.title[:120]} — {snap.url[:300]}" + (f" ({snap.scroll})" if snap.scroll else ""))
         if len(snap.tabs) > 1:
             lines.append("Tabs: " + " | ".join(f"[{i}]{'*' if i == snap.active_tab else ''} {x}"
@@ -702,11 +744,7 @@ class Agent(threading.Thread):
         cfg, web = self.cfg, self.web
         if not self._listening_on():
             return "FAILED listen: listening is turned off in settings — use subtitles or ask the user"
-        cap = int(getattr(cfg, "listen_max_seconds", 180) or 180)
-        try:
-            secs = max(3, min(int(float(a.get("seconds") or 90)), cap))
-        except (TypeError, ValueError):
-            secs = min(90, cap)
+        secs = self._listen_seconds(a)
         target = None
         if a.get("id") is not None or a.get("x") is not None:
             try:
@@ -757,15 +795,47 @@ class Agent(threading.Thread):
         self._event("listened", text[:200])
         return f"listen ({got}{why}){note}: TRANSCRIPT: {text[:3500]}"
 
-    def _loop_browser(self, note: str) -> tuple[str, str]:
-        import io
-
-        from PIL import Image
-
+    def _run_web_actions(self, data) -> list[str]:
         import browser as br
-        from prompts import browser_prompt
+        web = self.web
+        results = []
+        self.listened = False
+        for a in [a for a in (data.get("actions") or []) if isinstance(a, dict)][:6]:
+            typ = str(a.get("type", "")).strip().lower()
+            if typ == "listen":
+                results.append(self._web_listen(a))
+                self.listened = True
+                break
+            try:
+                desc = web.run(a)
+                results.append("ok: " + desc)
+                self.log("   → " + desc.split("\n", 1)[0][:200])
+            except (Stopped, br.Cancelled):
+                raise Stopped()
+            except br.BrowserError as e:
+                if web.s.alive:            # lỗi khác của trình duyệt: không làm tiếp được
+                    raise
+                # trình duyệt bị đóng giữa chừng (vd. bạn bấm ✕): bước sau tự mở lại, AI quay lại trang cũ
+                last = web.snap.url if web.snap else ""
+                results.append(f"FAILED {typ}: the browser window was closed ({str(e)[:80]}); it will be "
+                               f"reopened on a blank page — use goto to return to {last or 'the page'}")
+                self.log("   ✗ trình duyệt của trợ lý bị đóng giữa chừng — sẽ mở lại")
+                break
+            except Exception as e:  # noqa: BLE001 — một thao tác lỗi không làm hỏng cả bước
+                msg = str(e).splitlines()[0][:200] if str(e) else e.__class__.__name__
+                results.append(f"FAILED {typ}: {msg}")
+                self.log(f"   ✗ {typ}: {msg}")
+            if web.navigated:          # đã sang trang / tab khác: nhìn lại trước khi làm tiếp
+                break
+        if web.notes:
+            results.extend(web.notes)
+            web.notes = []
+        return results
+
+    def _loop_browser(self, note: str) -> tuple[str, str]:
+        import browser as br
         cfg, web = self.cfg, self.web
-        system = browser_prompt(cfg.assistant_name, cfg.user_name, int(getattr(cfg, "listen_max_seconds", 180)))
+        system = browser_prompt(cfg.assistant_name, cfg.user_name, self._listen_cap())
         history: deque[str] = deque(maxlen=16)
         if note:
             history.append(note)
@@ -776,14 +846,10 @@ class Agent(threading.Thread):
                 self.log(f"   🌐 mở {got}")
             except Exception as e:  # noqa: BLE001
                 history.append(f"(could not open the start page {url}: {str(e)[:150]})")
-        prev_thumb = None
-        unchanged_streak = 0
+        self._reset_change()
         blocked_streak = 0
         while self.step < self.max_steps:
-            if self.stop_event.is_set():
-                raise Stopped()
-            self._wait_if_paused()
-            self.step += 1
+            self._begin_step()
             try:
                 snap = web.observe()
             except br.BrowserError:
@@ -792,98 +858,38 @@ class Agent(threading.Thread):
                 self.log(f"   (chưa chụp được trang: {str(e)[:120]})")
                 self._sleep(1.5)
                 continue
-            raw = Image.open(io.BytesIO(snap.jpeg)).convert("RGB")
-            th = capture.thumb(raw)
-            changed = capture.changed(prev_thumb, th)
-            unchanged_streak = 0 if changed else unchanged_streak + 1
-            prev_thumb = th
-            if unchanged_streak >= 6:
-                raise Stuck("trang không đổi sau 6 bước")
+            img = Image.open(io.BytesIO(snap.jpeg)).convert("RGB")
+            changed = self._track_change(img, "trang")
             self._event("frame", "", jpeg=snap.jpeg)
-            jpeg, _img, extra = self._prepare_web_image(snap)
-            user_text = self._browser_user_text(snap, changed, list(history)) + extra
-            wait = cfg.min_interval - (time.time() - self.last_call)
-            if wait > 0:
-                self._sleep(wait)
-            self.last_call = time.time()
-            t0 = time.time()
+            jpeg, extra = self._prepare_web_image(snap, img)
             try:
-                data = extract_json(complete_with_retry(self.client, system, user_text, jpeg, self.stop_event,
-                                                        self.log))
-            except QuotaError:
-                raise
-            except LLMError as e:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                self.log(f"⚠ {e}")
-                history.append(f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})")
+                data = self._query(system, self._browser_user_text(snap, changed, list(history)) + extra, jpeg)
+            except _BadReply as e:
+                history.append(str(e))
                 continue
-            thought = str(data.get("thought", "")).strip()
-            status = str(data.get("status", "working")).strip().lower()
-            if status not in GENERAL_STATUS:
-                status = {"all_done": "done", "next_clicked": "working"}.get(status, "working")
-            self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            thought, status = self._status(data, GENERAL_STATUS, {"all_done": "done", "next_clicked": "working"})
+            self.log(f"[Bước {self.step} · AI {self._ai_secs:.1f}s] {thought}")
             self._event("step", thought, step=self.step, status=status)
 
             if status == "need_user":
-                question = str(data.get("question") or thought or "Mình cần bạn giúp một chút.").strip()
+                default = "Mình cần bạn giúp một chút."
                 show = bool(data.get("show_browser"))
                 if show:
-                    self._event("browser_show", question)
-                ans = self._ask(question)
+                    self._event("browser_show", str(data.get("question") or thought or default).strip())
+                history.append(self._ask_step(data, thought, default))
                 if show:
                     self._event("browser_hide", "")
-                history.append(f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}")
-                prev_thumb, unchanged_streak, blocked_streak = None, 0, 0
+                self._reset_change()
+                blocked_streak = 0
                 continue
 
             self._wait_if_paused()
-            results = []
-            acts = [a for a in (data.get("actions") or []) if isinstance(a, dict)][:6]
-            listened = False
-            for a in acts:
-                typ = str(a.get("type", "")).strip().lower()
-                if typ == "listen":
-                    results.append(self._web_listen(a))
-                    listened = True
-                    break
-                try:
-                    desc = web.run(a)
-                    results.append("ok: " + desc)
-                    self.log("   → " + desc.split("\n", 1)[0][:200])
-                except (Stopped, br.Cancelled):
-                    raise Stopped()
-                except br.BrowserError as e:
-                    if web.s.alive:            # lỗi khác của trình duyệt: không làm tiếp được
-                        raise
-                    # trình duyệt bị đóng giữa chừng (vd. bạn bấm ✕): bước sau tự mở lại, AI quay lại trang cũ
-                    last = web.snap.url if web.snap else ""
-                    results.append(f"FAILED {typ}: the browser window was closed ({str(e)[:80]}); it will be "
-                                   f"reopened on a blank page — use goto to return to {last or 'the page'}")
-                    self.log("   ✗ trình duyệt của trợ lý bị đóng giữa chừng — sẽ mở lại")
-                    break
-                except Exception as e:  # noqa: BLE001 — một thao tác lỗi không làm hỏng cả bước
-                    msg = str(e).splitlines()[0][:200] if str(e) else e.__class__.__name__
-                    results.append(f"FAILED {typ}: {msg}")
-                    self.log(f"   ✗ {typ}: {msg}")
-                if web.navigated:          # đã sang trang / tab khác: nhìn lại trước khi làm tiếp
-                    break
-            if web.notes:
-                results.extend(web.notes)
-                web.notes = []
-            if listened:
-                prev_thumb, unchanged_streak = None, 0
+            results = self._run_web_actions(data)
+            if self.listened:
+                self._reset_change()
             history.append(f"step {self.step} status={status}; thought={thought[:160]}; "
                            f"actions={' | '.join(r[:4000] for r in results) or 'none'}")
-            report = str(data.get("report") or "").strip()
-            if status == "done":
-                raise Finished("done", report or thought or "Đã làm xong.")
-            if status == "blocked":
-                blocked_streak += 1
-                if blocked_streak >= 3:
-                    raise Finished("blocked", report or thought or "Không làm tiếp được.")
-            else:
-                blocked_streak = 0
+            blocked_streak = self._settle(status, data, thought, blocked_streak)
         return "stopped", f"đạt giới hạn {self.max_steps} bước mà chưa xong"
 
     # ------------------------------------------------------------------ chế độ Làm với file
@@ -895,16 +901,10 @@ class Agent(threading.Thread):
         self.log(f"? Xin bạn duyệt: {change.title}")
         self._event("approval", change.title, change=change)
         try:
-            while True:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                try:
-                    ok, note = self._approvals.get(timeout=0.2)
-                except queue.Empty:
-                    continue
-                self.log(("✓ Bạn cho phép" if ok else "✗ Bạn không cho phép") + (f" — góp ý: {note}" if note else ""))
-                self._event("answered", "cho phép" if ok else "từ chối", approved=ok)
-                return ok, note
+            ok, note = self._wait_for(self._approvals)
+            self.log(("✓ Bạn cho phép" if ok else "✗ Bạn không cho phép") + (f" — góp ý: {note}" if note else ""))
+            self._event("answered", "cho phép" if ok else "từ chối", approved=ok)
+            return ok, note
         finally:
             self.waiting_question = ""
             self.waiting_change = None
@@ -975,15 +975,8 @@ class Agent(threading.Thread):
         return "TRANSCRIPT: " + (text[:8000] or "(no speech)")
 
     def _tools_user_text(self, history: list[tuple[str, list[str]]], listing: str) -> str:
-        t = self.task
-        lines = ["TASK from the user:", (getattr(t, "instruction", "") or getattr(t, "title", "")).strip(),
-                 f"WORKSPACE folder: {self.ws.root}"]
-        if self.answers:
-            lines.append("Questions you asked and the user's answers (always follow these):")
-            lines.extend(f"- Q: {q}\n  USER ANSWER: {a}" for q, a in self.answers)
-        if self.memory.strip():
-            lines.append("What you know about the user (preferences to respect while working):")
-            lines.append(self.memory.strip())
+        lines = self._task_lines()
+        lines.insert(2, f"WORKSPACE folder: {self.ws.root}")
         if listing:
             lines += ["Workspace listing at the start (use list_dir for fresh details):", listing]
         changes = self.ws.summary()
@@ -1000,6 +993,14 @@ class Agent(threading.Thread):
                 lines.append("  → " + (r if recent or len(r) <= 400 else r[:400] + " … (older result shortened)"))
         return "\n".join(lines)
 
+    def _tools_done_text(self, text: str) -> str:
+        changes = self.ws.summary()
+        if changes:
+            text += "\n\n" + changes
+        if self.ws.backup_dir:
+            text += "\n(Đã sao lưu thư mục trước khi sửa — khôi phục được trong mục Công việc.)"
+        return text
+
     def _loop_tools(self, note: str) -> tuple[str, str]:
         cfg = self.cfg
         system = tools_prompt(cfg.assistant_name, cfg.user_name) + (TOOLS_AUDIO_NOTE if self._listening_on() else "")
@@ -1013,33 +1014,19 @@ class Agent(threading.Thread):
         blocked_streak = 0
         idle_streak = 0
         while self.step < self.max_steps:
-            if self.stop_event.is_set():
-                raise Stopped()
-            self._wait_if_paused()
-            self.step += 1
-            t0 = time.time()
+            self._begin_step()
             try:
                 data = self._call_model(system, self._tools_user_text(history, listing), None)
-            except QuotaError:
-                raise
-            except LLMError as e:
-                if self.stop_event.is_set():
-                    raise Stopped()
-                self.log(f"⚠ {e}")
-                history.append((f"step {self.step}: (your previous reply was invalid: {str(e)[:120]})", []))
+            except _BadReply as e:
+                history.append((str(e), []))
                 continue
             listing = ""   # danh sách ban đầu chỉ gửi lần đầu
-            thought = str(data.get("thought", "")).strip()
-            status = str(data.get("status", "working")).strip().lower()
-            if status not in GENERAL_STATUS:
-                status = {"all_done": "done"}.get(status, "working")
-            self.log(f"[Bước {self.step} · AI {time.time() - t0:.1f}s] {thought}")
+            thought, status = self._status(data, GENERAL_STATUS, {"all_done": "done"})
+            self.log(f"[Bước {self.step} · AI {self._ai_secs:.1f}s] {thought}")
             self._event("step", thought, step=self.step, status=status)
 
             if status == "need_user":
-                question = str(data.get("question") or thought or "Mình cần bạn xác nhận để làm tiếp.").strip()
-                ans = self._ask(question)
-                history.append((f"step {self.step}: asked the user: {question[:200]} → USER ANSWER: {ans[:300]}", []))
+                history.append((self._ask_step(data, thought, "Mình cần bạn xác nhận để làm tiếp."), []))
                 blocked_streak = 0
                 continue
 
@@ -1054,21 +1041,7 @@ class Agent(threading.Thread):
             if len(history) > 30:
                 history = history[-30:]
 
-            report = str(data.get("report") or "").strip()
-            if status == "done":
-                text = report or thought or "Đã làm xong."
-                changes = self.ws.summary()
-                if changes:
-                    text += "\n\n" + changes
-                if self.ws.backup_dir:
-                    text += "\n(Đã sao lưu thư mục trước khi sửa — khôi phục được trong mục Công việc.)"
-                raise Finished("done", text)
-            if status == "blocked":
-                blocked_streak += 1
-                if blocked_streak >= 3:
-                    raise Finished("blocked", report or thought or "Không làm tiếp được.")
-            else:
-                blocked_streak = 0
+            blocked_streak = self._settle(status, data, thought, blocked_streak, self._tools_done_text)
             idle_streak = 0 if acts else idle_streak + 1
             if idle_streak >= 4:
                 raise Stuck("AI không dùng công cụ nào trong 4 bước liền")

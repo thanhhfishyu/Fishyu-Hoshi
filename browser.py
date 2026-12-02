@@ -544,7 +544,7 @@ class BrowserSession:
     def _channels(self) -> list[str | None]:
         pref = self.channel_pref
         if pref is None:
-            pref = getattr(self.get_cfg(), "browser_channel", "auto") or "auto"
+            pref = self.get_cfg().browser_channel or "auto"
         if pref not in ("auto", ""):
             return [None if pref == "chromium" else pref]
         return ["msedge", "chrome", None] if IS_WIN else [None, "msedge", "chrome"]
@@ -556,7 +556,7 @@ class BrowserSession:
                 "--disable-renderer-backgrounding", "--autoplay-policy=no-user-gesture-required",
                 "--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check",
                 "--disable-features=Translate,TranslateUI,msEdgeTranslate"]
-        if getattr(cfg, "browser_mute", True):
+        if cfg.browser_mute:
             args.append("--mute-audio")
         if not headless:
             args += [f"--window-position={HIDDEN_AT[0]},{HIDDEN_AT[1]}", f"--window-size={WINDOW[0]},{WINDOW[1]}"]

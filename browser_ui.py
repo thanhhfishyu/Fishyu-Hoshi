@@ -62,7 +62,7 @@ class BrowserMixin:
         """Không có việc trên web một lúc lâu thì đóng trình duyệt cho nhẹ máy (lần sau tự mở lại)."""
         try:
             s = self.browser_session
-            mins = int(getattr(self.cfg, "browser_idle_minutes", 20) or 20)
+            mins = int(self.cfg.browser_idle_minutes or 20)
             if (s is not None and s.alive and not s.visible and not self._browser_busy()
                     and time.time() - s.last_used > mins * 60):
                 self.log("Trình duyệt của trợ lý rảnh lâu — đóng cho nhẹ máy (lần sau tự mở lại).")
@@ -123,7 +123,7 @@ class BrowserMixin:
         cb.grid(row=4, column=1, sticky="w", pady=(10, 0))
         self._check(bc, 5, "Tắt tiếng trình duyệt của trợ lý (khi cần nghe, trợ lý vẫn thu được tiếng trong trang)",
                     "browser_mute")
-        self._spin(bc, 6, 0, "Rảnh bao lâu thì đóng cho nhẹ máy (phút)", "browser_idle_minutes", 5, 240, 5)
+        self._spin(bc, 6, 0, "Rảnh bao lâu thì đóng cho nhẹ máy (phút)", "browser_idle_minutes", 5)
         self._browser_status()
 
     def _browser_channel_changed(self):

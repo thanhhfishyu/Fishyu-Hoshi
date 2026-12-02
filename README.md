@@ -1,10 +1,10 @@
-<p align="center"><img src="assets/icon.png" width="96" alt=""></p>
+<p align="center"><img src="assets/fishyu.png" width="96" alt=""></p>
 
 <h1 align="center">Fishyu Hoshi</h1>
 
 <p align="center">
   Trợ lý AI trên Windows: làm việc thay bạn trên màn hình, trong trình duyệt hoặc trên file,
-  và là một chú cá nhỏ luôn ở cạnh nhắc bạn nghỉ ngơi.
+  và là một chú cá voi nhỏ luôn ở cạnh nhắc bạn nghỉ ngơi.
 </p>
 
 <p align="center">

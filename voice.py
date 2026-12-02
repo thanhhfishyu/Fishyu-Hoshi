@@ -94,8 +94,8 @@ class Speaker:
 
     def _run(self, text: str, gen: int) -> None:
         cfg = self.get_cfg()
-        voice = getattr(cfg, "voice_name", "") or "vi-VN-HoaiMyNeural"
-        rate = int(getattr(cfg, "voice_rate", 0) or 0)
+        voice = cfg.voice_name or "vi-VN-HoaiMyNeural"
+        rate = int(cfg.voice_rate or 0)
         path = os.path.join(_voice_dir(), f"say-{gen % 4}.mp3")
         try:
             synth_edge(text, voice, rate, path)
@@ -247,7 +247,7 @@ def _transcribe_chat(cfg, data: bytes, ext: str, prompt: str, timeout: float) ->
 
 
 def stt_model(cfg) -> str:
-    if getattr(cfg, "stt_model", ""):
+    if cfg.stt_model:
         return cfg.stt_model
     return "whisper-large-v3-turbo" if "groq.com" in (cfg.base_url or "") else "whisper-1"
 

@@ -5,7 +5,7 @@ Mọi gói dùng **chung một bộ tên trạng thái**, nên đổi nhân vậ
 giống thay áo: dáng người (khung trạng thái) giữ nguyên, chỉ cái áo (hình vẽ) thay đổi.
 
 Cách nhanh nhất để bắt đầu: trong app vào **Giao diện → Tạo gói mẫu để vẽ…**. App xuất một thư mục đầy đủ
-(khung hình của chú cá Fishyu + `skin.json` điền sẵn + `HUONG_DAN.md`), bạn chỉ cần vẽ đè ảnh rồi
+(khung hình của cá voi Fishyu + `skin.json` điền sẵn + `HUONG_DAN.md`), bạn chỉ cần vẽ đè ảnh rồi
 **Thêm từ thư mục**.
 
 ## Cấu trúc
@@ -17,7 +17,7 @@ icon.png             icon app 256×256 — cửa sổ, taskbar, lối tắt khi 
 preview.png          ảnh xem trước (tuỳ chọn)
 idle/00.png 01.png … trạng thái "đứng chờ" — BẮT BUỘC
 talk/  think/  work/  happy/  sad/  ask/  sleep/  wave/
-walk/  climb/  fall/  drag/  type/  sit/      ← nhân vật nổi trên màn hình (chế độ Chill), tuỳ chọn
+walk/  climb/  fall/  land/  drag/  type/  sit/      ← nhân vật nổi trên màn hình (chế độ Chill), tuỳ chọn
 pat/  poke/  eat/  dance/  cheer/  stretch/  yawn/   ← tương tác (xoa đầu, chọc, cho ăn…), tuỳ chọn
 khung_can_chinh.png  tong_quan_trang_thai.png  ← chỉ có trong gói mẫu, để tham khảo khi vẽ
 ```
@@ -47,6 +47,7 @@ File `.fishyu` chỉ là file **.zip đổi đuôi**. Nén cả thư mục hay n
 | `walk` | đi / chạy theo chuột trên mặt đất hoặc thanh tiêu đề cửa sổ | `idle` |
 | `climb` | leo lên cạnh cửa sổ khi chuột ở trên cao | `walk` → `idle` |
 | `fall` | rơi xuống (bước khỏi mép, bị thả ra, cửa sổ biến mất) | `drag` → `idle` |
+| `land` | vừa rơi mạnh xuống chạm đất / thanh tiêu đề (chạy một lần, khoảng 0,75 giây) | `idle` |
 | `drag` | bị bạn nhấc lên bằng chuột | `fall` → `idle` |
 | `type` | nhìn xuống bàn phím khi bạn đang gõ | `work` → `idle` |
 | `sit` | ngồi nghỉ khi chuột đứng yên một lúc | `idle` |
@@ -68,7 +69,7 @@ Nhân vật nổi dùng thêm `sleep` (rảnh lâu), `wave` (vừa hiện ra), `
 
 ### Hướng mặt
 Chỉ cần vẽ nhân vật quay về **một** phía; khi đi về phía ngược lại app tự lật ảnh. Khai báo phía đã vẽ trong
-`character.facing` (`"left"` hoặc `"right"`, mặc định `"right"`). Chú cá mẫu quay sang trái.
+`character.facing` (`"left"` hoặc `"right"`, mặc định `"right"`). Cá voi mẫu quay sang trái.
 Với `climb`: vẽ nhân vật bám vào bức tường nằm **ở phía mặt nhân vật** đang quay tới (app lật ảnh để mặt nhân vật
 luôn hướng vào cạnh cửa sổ đang leo).
 

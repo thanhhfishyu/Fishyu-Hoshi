@@ -34,13 +34,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Đóng gói FishyuHoshi.exe
-        run: >
-          pyinstaller --noconfirm --clean --onefile --windowed --name FishyuHoshi --icon assets/fishyu.ico
-          --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32
-          --hidden-import pyaudiowpatch
-          --collect-all uiautomation
-          --collect-all playwright
-          app.py
+        run: pyinstaller --noconfirm --clean FishyuHoshi.spec
 
       - name: Gắn exe vào Release
         if: github.event_name == 'release' || inputs.tag != ''

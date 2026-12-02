@@ -29,6 +29,8 @@ DROP_TRIGGER = 70       # chuột thấp hơn bao nhiêu px thì sẵn sàng bư
 SAME_LEVEL = 3          # hai bậc cách nhau ≤ 3px coi như liền nhau
 CHASE_SECONDS = 6.0     # chỉ đuổi theo chuột nếu chuột vừa di chuyển trong khoảng này
 TYPE_SECONDS = 1.2      # gõ phím trong khoảng này thì nhìn bàn phím
+SPLASH_SPEED = 600.0    # chạm đất nhanh hơn mức này (rơi cao khoảng 70px trở lên) thì bắn nước tung toé
+SPLASH_SECONDS = 0.75   # thời gian diễn cảnh tiếp đất trước khi đi tiếp
 
 
 @dataclass
@@ -119,6 +121,7 @@ class PetBrain:
         self.drag_offset = (0.0, 0.0)
         self.drag_hist: list[tuple[float, float, float]] = []
         self.greet = 1.6             # vẫy chào lúc mới hiện
+        self.landing = 0.0           # còn bao lâu nữa thì xong cảnh tiếp đất (vũng nước bắn tung)
         self.pursuing = False        # đang đi tới chỗ chuột dừng lại (kể cả khi chuột đã đứng yên)
         self.options = {"follow": True, "climb": True, "watch_keys": True}
 
@@ -151,6 +154,7 @@ class PetBrain:
     # ------------------------------------------------------------ kéo thả
     def grab(self, cursor: tuple[float, float]) -> None:
         self.phys, self.anim = "drag", "drag"
+        self.landing = 0.0
         self.drag_offset = (self.x - cursor[0], self.y - cursor[1])
         self.drag_hist = []
         self.surface = self.wall = self.target_wall = None
@@ -177,6 +181,7 @@ class PetBrain:
         self.last_cursor = (cx, cy)
         self.since_key = 0.0 if key_pressed else self.since_key + dt
         self.greet = max(0.0, self.greet - dt)
+        self.landing = max(0.0, self.landing - dt)
 
         if self.phys == "drag":
             self.x, self.y = cx + self.drag_offset[0], cy + self.drag_offset[1]
@@ -211,17 +216,19 @@ class PetBrain:
             hits = [s for s in self.segments if s.contains(self.x) and prev - 1 <= s.y <= self.y]
             if hits:
                 s = min(hits, key=lambda s: s.y)
-                self._land(s)
+                self._land(s, splash=self.vy >= SPLASH_SPEED)
                 return
         g = self._ground_below(self.x)
         if g and self.y >= g.y:
             self.x = min(max(self.x, g.x1 + self.w / 2), g.x2 - self.w / 2)
-            self._land(g)
+            self._land(g, splash=self.vy >= SPLASH_SPEED)
 
-    def _land(self, s: Segment) -> None:
+    def _land(self, s: Segment, splash: bool = False) -> None:
+        """Đứng lên bậc s. splash: rơi mạnh xuống → diễn cảnh tiếp đất (vũng nước bắn tung) một lúc."""
         self.y, self.vy, self.vx = s.y, 0.0, 0.0
         self.phys, self.surface, self.wall = "stand", s, None
-        self.anim = "idle"
+        self.landing = SPLASH_SECONDS if splash else 0.0
+        self.anim = "land" if splash else "idle"
         self.idle_time = 0.0
 
     def _climb(self, dt: float, cx: float, cy: float) -> None:
@@ -250,6 +257,9 @@ class PetBrain:
             self.phys, self.surface = "fall", None
             return
         self.surface = s
+        if self.landing > 0:          # đang tiếp đất: đứng yên cho xong cảnh nước bắn
+            self.anim = "land"
+            return
         if self.greet > 0:
             self.anim = "wave"
             return
