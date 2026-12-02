@@ -1,6 +1,6 @@
 # Nhật ký thay đổi
 
-## Chưa phát hành
+## 3.2.0 — Cá voi Fishyu
 
 ### Mới
 - **Nhân vật Fishyu giờ là cá voi nhỏ kiểu pixel**: đủ 22 trạng thái như cũ. Lúc rảnh thỉnh thoảng
