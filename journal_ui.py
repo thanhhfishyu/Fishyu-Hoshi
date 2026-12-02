@@ -146,10 +146,3 @@ class JournalMixin:
             t.insert("end", f"{kind} {self.journal.label(e)} · {e.get('messages', 0)} tin nhắn\n", "h")
             t.insert("end", e["text"].strip() + "\n")
         t.configure(state="disabled")
-
-    def _open_path(self, path: str):
-        os.makedirs(path, exist_ok=True)
-        try:
-            os.startfile(path)  # type: ignore[attr-defined]
-        except AttributeError:
-            self.log(f"Thư mục: {path}")

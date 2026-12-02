@@ -492,7 +492,7 @@ class CompanionMixin:
                            ("Nhắc đi ngủ khi đã khuya", "remind_sleep")):
             self._check(rc, r, label, key)
             r += 1
-        self._spin(rc, r, 0, "Nhắc nghỉ sau (phút)", "break_every", 15, 240, 5)
+        self._spin(rc, r, 0, "Nhắc nghỉ sau (phút)", "break_every", 5)
         r += 1
         ttk.Separator(rc).grid(row=r, column=0, columnspan=4, sticky="ew", pady=(12, 4))
         r += 1
@@ -506,9 +506,9 @@ class CompanionMixin:
         r += 3
         ttk.Separator(rc).grid(row=r, column=0, columnspan=4, sticky="ew", pady=(12, 4))
         r += 1
-        self._spin(rc, r, 0, "Tập trung (phút)", "focus_minutes", 5, 120, 5)
-        self._spin(rc, r + 1, 0, "Nghỉ ngắn (phút)", "short_break_minutes", 1, 30, 1)
-        self._spin(rc, r + 2, 0, "Nghỉ dài (phút)", "long_break_minutes", 5, 60, 5)
+        self._spin(rc, r, 0, "Tập trung (phút)", "focus_minutes", 5)
+        self._spin(rc, r + 1, 0, "Nghỉ ngắn (phút)", "short_break_minutes", 1)
+        self._spin(rc, r + 2, 0, "Nghỉ dài (phút)", "long_break_minutes", 5)
         self._check(rc, r + 3, "Hết lượt tập trung thì tự đếm giờ nghỉ", "focus_auto_break")
         self.root.after(200, lambda: self._refresh_companion(full=True))
 

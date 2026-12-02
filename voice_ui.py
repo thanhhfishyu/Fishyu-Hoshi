@@ -125,7 +125,7 @@ class VoiceMixin:
         ttk.Combobox(vc, textvariable=v, values=list(voice.VOICES.values()), state="readonly", width=30
                      ).grid(row=4, column=1, columnspan=3, sticky="w", pady=(8, 0), padx=(10, 0))
         v.trace_add("write", lambda *_: self._set_voice(v.get()))
-        self._spin(vc, 5, 0, "Tốc độ đọc (%)", "voice_rate", -50, 50, 10)
+        self._spin(vc, 5, 0, "Tốc độ đọc (%)", "voice_rate", 10)
         self._check(vc, 6, "Nói xong thì gửi luôn (không cần bấm Gửi)", "voice_autosend")
         self._entry(vc, 7, "Model nghe (API kiểu OpenAI)", "stt_model",
                     "Để trống = tự chọn (whisper-1, Groq: whisper-large-v3-turbo). Gemini không cần điền.")

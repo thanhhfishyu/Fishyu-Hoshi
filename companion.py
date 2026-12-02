@@ -107,7 +107,7 @@ class Companion:
     def tick(self, c: Context) -> list[Nudge]:
         """Trả về các lời nhắc nên hiện bây giờ (thường là rỗng)."""
         cfg, out = self.cfg, []
-        if not getattr(cfg, "companion_enabled", True):
+        if not cfg.companion_enabled:
             return out
         dt_min = min(1.0, (c.now - self._last_tick) / 60) if self._last_tick else 0.0
         self._last_tick = c.now
@@ -140,7 +140,7 @@ class Companion:
 
         # đi ngủ (23:30 – 4:00), tối đa 2 lần một đêm
         night = (now_dt.hour == 23 and now_dt.minute >= 30) or now_dt.hour < 4
-        if getattr(cfg, "remind_sleep", True) and night:
+        if cfg.remind_sleep and night:
             key = (now_dt - dt.timedelta(hours=6)).date().isoformat()     # đêm thuộc về ngày hôm trước
             n = self.meta.get("sleep_n", 0) if self.meta.get("sleep_night") == key else 0
             if n < 2 and c.now - self.meta.get("sleep_at", 0) > 60 * 60:
@@ -150,8 +150,8 @@ class Companion:
                 return out
 
         # nghỉ giải lao sau N phút liên tục
-        every = int(getattr(cfg, "break_every", 50) or 50)
-        if getattr(cfg, "remind_break", True) and c.continuous_min >= every and c.now >= self.snooze_break_until \
+        every = int(cfg.break_every or 50)
+        if cfg.remind_break and c.continuous_min >= every and c.now >= self.snooze_break_until \
                 and gap_ok:
             self.snooze_break(20)
             out.append(Nudge("break", self._pick("break", BREAK, m=int(c.continuous_min)), mood="stretch",
@@ -160,7 +160,7 @@ class Companion:
             return out
 
         # uống nước mỗi ~90 phút dùng máy
-        if getattr(cfg, "remind_water", True) and self.active_since_water >= 90 and gap_ok:
+        if cfg.remind_water and self.active_since_water >= 90 and gap_ok:
             self.active_since_water = 0.0
             out.append(Nudge("water", self._pick("water", WATER), mood="happy"))
             self.last_nudge = c.now
@@ -175,8 +175,8 @@ class Companion:
 
     def checkin_due(self, c: Context) -> bool:
         """Đã tới lúc AI hỏi thăm chưa (gọi riêng vì cần mạng)."""
-        every = CHECKIN_EVERY.get(getattr(self.cfg, "checkin_level", "normal"), 60)
-        if not every or not getattr(self.cfg, "companion_enabled", True) or not self.cfg.api_key:
+        every = CHECKIN_EVERY.get(self.cfg.checkin_level, 60)
+        if not every or not self.cfg.companion_enabled or not self.cfg.api_key:
             return False
         if self.quiet(c) or c.focus != "idle" or c.idle > 60 or c.continuous_min < 10:
             return False
