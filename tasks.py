@@ -32,6 +32,7 @@ TIME_FMT = "%Y-%m-%d %H:%M"
 # việc này để chạy trong trình duyệt riêng (không đụng chuột / bàn phím). Tắt được trong Cài đặt.
 _URL = re.compile(r"(?<![@\w.-])((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|vn|net|org|edu|gov|io|info|me|app|dev|co|ai|"
                   r"tv|us|uk|jp|kr|cn|so|ly|gg|link)(?:\.[a-z]{2})?(?::\d+)?(?:/[^\s,;)\]\"'<>]*)?)", re.I)
+_FULL_URL = re.compile(r"(https?://[^\s,;)\]\"'<>]+)", re.I)     # có http(s):// thì đuôi tên miền nào cũng được
 KNOWN_SITES = [   # (từ khoá, trang mở đầu) — xét theo thứ tự, cụ thể trước chung chung
     ("google docs", "https://docs.google.com"), ("google sheet", "https://docs.google.com/spreadsheets"),
     ("google form", "https://docs.google.com/forms"), ("google drive", "https://drive.google.com"),
@@ -65,7 +66,7 @@ def web_route(title: str, instruction: str = "", url: str = "") -> str | None:
     low = " " + text.lower() + " "
     if url.strip():
         return url.strip()
-    found = _URL.search(text)
+    found = _FULL_URL.search(text) or _URL.search(text)
     if DESKTOP.search(low) and not re.search(r"zalo web|chat\.zalo|outlook\.com|teams web", low):
         return None
     if found:

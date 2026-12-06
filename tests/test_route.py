@@ -20,6 +20,7 @@ class WebRouteTests(unittest.TestCase):
         self.assertEqual(web_route("Điền form", "Điền Google Form khảo sát"), "https://docs.google.com/forms")
         self.assertEqual(web_route("Giá vàng", "Tra cứu giá vàng hôm nay"), "")       # web, trang chưa rõ
         self.assertEqual(web_route("x", "", url="https://lms.example.edu/c/1"), "https://lms.example.edu/c/1")
+        self.assertEqual(web_route("Bài", "Vào http://lms.truong.school/bai-1, làm bài"), "http://lms.truong.school/bai-1")
 
     def test_desktop_and_plain_tasks_stay(self):
         for text in ("Nhập số liệu vào Excel", "Soạn văn bản Word", "Nhắn Zalo cho mẹ", "Sắp xếp file trong thư mục",
