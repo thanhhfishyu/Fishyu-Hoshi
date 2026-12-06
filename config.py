@@ -12,7 +12,7 @@ APP_NAME = "AutoStudy"          # tên thư mục dữ liệu — giữ nguyên 
 APP_TITLE = "Fishyu Hoshi"      # tên app (3.0: Fishyu-ED → Fishyu Hoshi)
 ASSISTANT_DEFAULT = "Fishyu"    # tên mặc định của nhân vật trợ lý (bạn đổi được ở Cài đặt)
 EXE_NAME = "FishyuHoshi.exe"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"
 REPO = "thanhhfishyu/Fishyu-Hoshi"
 
 GEMINI_MODELS = [
@@ -125,6 +125,7 @@ class Config:
     browser_channel: str = "auto"       # "auto" (Edge → Chrome) | "msedge" | "chrome"
     browser_mute: bool = True           # tắt tiếng trình duyệt của trợ lý với bạn
     browser_idle_minutes: int = 20      # rảnh bao lâu thì đóng trình duyệt cho nhẹ máy
+    web_auto: bool = True               # việc trên web (dù chọn Việc chung / Học tập) tự chạy trong trình duyệt ngầm
 
     # ---- nhân vật nổi trên màn hình
     pet_enabled: bool = True            # có dùng nhân vật nổi không

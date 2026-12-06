@@ -27,6 +27,57 @@ STATUS_LABEL = {
 FINAL = {"done", "blocked", "failed", "stopped"}
 TIME_FMT = "%Y-%m-%d %H:%M"
 
+# ---------------------------------------------------------------------------- việc trên web → trình duyệt ngầm
+# Việc trên web mà để "Việc chung" / "Học tập" thì trợ lý làm bằng chuột thật trên màn hình của bạn. Nhận ra loại
+# việc này để chạy trong trình duyệt riêng (không đụng chuột / bàn phím). Tắt được trong Cài đặt.
+_URL = re.compile(r"(?<![@\w.-])((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|vn|net|org|edu|gov|io|info|me|app|dev|co|ai|"
+                  r"tv|us|uk|jp|kr|cn|so|ly|gg|link)(?:\.[a-z]{2})?(?::\d+)?(?:/[^\s,;)\]\"'<>]*)?)", re.I)
+KNOWN_SITES = [   # (từ khoá, trang mở đầu) — xét theo thứ tự, cụ thể trước chung chung
+    ("google docs", "https://docs.google.com"), ("google sheet", "https://docs.google.com/spreadsheets"),
+    ("google form", "https://docs.google.com/forms"), ("google drive", "https://drive.google.com"),
+    ("google classroom", "https://classroom.google.com"), ("google meet", "https://meet.google.com"),
+    ("gmail", "https://mail.google.com"), ("youtube", "https://www.youtube.com"),
+    ("facebook", "https://www.facebook.com"), ("messenger", "https://www.messenger.com"),
+    ("tiktok", "https://www.tiktok.com"), ("shopee", "https://shopee.vn"), ("lazada", "https://www.lazada.vn"),
+    ("tiki", "https://tiki.vn"), ("azota", "https://azota.vn"), ("quizizz", "https://quizizz.com"),
+    ("kahoot", "https://kahoot.it"), ("olm", "https://olm.vn"), ("hocmai", "https://hocmai.vn"),
+    ("vietjack", "https://vietjack.com"), ("duolingo", "https://www.duolingo.com"),
+    ("chatgpt", "https://chatgpt.com"), ("wikipedia", "https://vi.wikipedia.org"), ("canva", "https://www.canva.com"),
+    ("google", "https://www.google.com"),
+]
+WEB_WORDS = ("trang web", "website", "web ", "trên web", "online", "trực tuyến", "trình duyệt", "đường link",
+             "link ", "tra cứu", "tìm trên mạng", "tìm kiếm trên mạng", "lên mạng", "trên mạng", "bài thi online",
+             "lms", "elearning", "e-learning")
+# nhắc tới app trên máy → giữ nguyên chế độ cũ (cần màn hình / file thật)
+DESKTOP = re.compile(r"\b(excel|word|powerpoint|notepad|paint|photoshop|premiere|capcut|zalo|outlook|teams|"
+                     r"file explorer|thư mục|folder|phần mềm|ứng dụng trên máy|app trên máy|desktop|màn hình)\b",
+                     re.I)
+
+
+STUDY_WEB_INSTRUCTION = ("Tự học trên trang đang mở: làm hết bài học / bài tập trên trang này — đọc kỹ, trả lời "
+                         "từng câu, xem / nghe khi bài yêu cầu, nộp hoặc bấm tiếp tục để sang phần sau, cho tới khi "
+                         "xong cả bài. Gặp đăng nhập thì hỏi mình.")
+
+
+def web_route(title: str, instruction: str = "", url: str = "") -> str | None:
+    """Việc có vẻ làm trên web → địa chỉ trang bắt đầu ("" = chưa rõ trang, trợ lý tự mở); không phải → None."""
+    text = f"{title}\n{instruction}"
+    low = " " + text.lower() + " "
+    if url.strip():
+        return url.strip()
+    found = _URL.search(text)
+    if DESKTOP.search(low) and not re.search(r"zalo web|chat\.zalo|outlook\.com|teams web", low):
+        return None
+    if found:
+        u = found.group(1).rstrip(".")
+        return u if "://" in u else "https://" + u
+    for kw, site in KNOWN_SITES:
+        if re.search(r"(?<![\w])" + re.escape(kw) + r"(?![\w])", low):
+            return site
+    if any(w in low for w in WEB_WORDS):
+        return ""
+    return None
+
 
 def tasks_path() -> str:
     return os.path.join(config_dir(), "tasks.json")

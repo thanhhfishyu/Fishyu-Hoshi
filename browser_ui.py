@@ -124,6 +124,8 @@ class BrowserMixin:
         self._check(bc, 5, "Tắt tiếng trình duyệt của trợ lý (khi cần nghe, trợ lý vẫn thu được tiếng trong trang)",
                     "browser_mute")
         self._spin(bc, 6, 0, "Rảnh bao lâu thì đóng cho nhẹ máy (phút)", "browser_idle_minutes", 5)
+        self._check(bc, 7, "Việc trên web (có địa chỉ trang, YouTube, Gmail, bài học online…) và Tự học trên trang "
+                           "web: tự làm ngầm ở đây, không dùng chuột của bạn", "web_auto")
         self._browser_status()
 
     def _browser_channel_changed(self):
