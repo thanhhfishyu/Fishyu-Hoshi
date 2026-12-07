@@ -43,7 +43,7 @@ from panel import LivePanel  # noqa: E402
 from pet import DesktopPet  # noqa: E402
 from settings_ui import SettingsMixin  # noqa: E402
 from sprite import Gallery, Sprite  # noqa: E402
-from tasks import FINAL, TIME_FMT, Task, TaskStore  # noqa: E402
+from tasks import FINAL, STUDY_WEB_INSTRUCTION, TIME_FMT, Task, TaskStore, web_route  # noqa: E402
 from tasks_ui import TasksMixin  # noqa: E402
 from theme import Theme, card  # noqa: E402
 from voice_ui import VoiceMixin  # noqa: E402
@@ -360,9 +360,47 @@ class App(ChatMixin, TasksMixin, ApiMixin, SettingsMixin, LookMixin, CompanionMi
             return
         t = Task(title="Tự học — " + dt.datetime.now().strftime("%d/%m %H:%M"), mode="study",
                  instruction="")
+        url = self._study_page_url() if self.cfg.web_auto else ""
+        if url:   # bài học đang mở trong trình duyệt của bạn → làm ngầm cùng trang đó trong trình duyệt riêng
+            t.mode, t.url, t.instruction = "browser", url, STUDY_WEB_INSTRUCTION
+            self.log(f"Tự học: trang đang mở là {url} — làm ngầm trong trình duyệt riêng của trợ lý")
         self.tasks.add(t)
         self._refresh_tasks()
         self._start_task(t)
+
+    def _study_page_url(self) -> str:
+        """Vùng tự học đang là một trang web (Chrome / Edge / Cốc Cốc…)? → địa chỉ trang, để làm ngầm."""
+        import apps
+        import dragmem
+        import uia
+        r = self.cfg.region
+        if not (winutil.IS_WIN and r):
+            return ""
+        try:
+            hwnd = winutil.target_root_at(r[0] + r[2] // 2, r[1] + r[3] // 2)
+            win = apps.window_info(hwnd) if hwnd else None
+            if not win or win.process.lower() not in dragmem.BROWSERS:
+                return ""
+            return uia.browser_url(hwnd)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"(không đọc được địa chỉ trang đang mở: {e})")
+            return ""
+
+    def _route_to_browser(self, task: Task) -> None:
+        """Việc trên web để ở Việc chung / Học tập → chạy trong trình duyệt ngầm (không đụng chuột của bạn)."""
+        if not self.cfg.web_auto or task.mode not in ("general", "study"):
+            return
+        url = web_route(task.title, task.instruction, task.url)
+        if url is None:
+            return
+        task.mode, task.url = "browser", url or task.url
+        self.tasks.save()
+        self.log(f"↪ \"{task.title}\" là việc trên web — chuyển sang làm ngầm trong trình duyệt riêng"
+                 + (f" ({url})" if url else ""))
+        self.notifier.notify("info", "Làm ngầm trên trình duyệt riêng",
+                             f"\"{task.title}\" là việc trên web nên mình làm trong trình duyệt riêng — bạn cứ "
+                             "dùng chuột, bàn phím bình thường. (Tắt ở Cài đặt → Trình duyệt của trợ lý.)",
+                             sound=False)
 
     # ================================================================ trang Nhật ký
     def _page_log(self, page):
@@ -608,6 +646,8 @@ class App(ChatMixin, TasksMixin, ApiMixin, SettingsMixin, LookMixin, CompanionMi
             problem = ("Chưa có API key", "Vào mục Kết nối AI để nhập key.", "api")
         elif not self.cfg.model:
             problem = ("Chưa chọn model", "Vào mục Kết nối AI để chọn model.", "api")
+        if not problem:
+            self._route_to_browser(task)
         tools = task.mode == "tools"
         web = task.mode == "browser"          # trình duyệt ngầm: không cần vùng màn hình, không đụng chuột
         region = None if (tools or web) else self._resolve_region(task)

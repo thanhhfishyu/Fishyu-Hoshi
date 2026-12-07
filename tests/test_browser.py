@@ -283,6 +283,15 @@ class BrowserTests(unittest.TestCase):
         finally:
             s.close()
 
+    def test_click_by_visible_text(self):
+        """Nút không có trong danh sách phần tử: AI bấm theo chữ hiện trên nút."""
+        ag, ai, _ = self.run_agent([
+            lambda t: {"thought": "bấm theo chữ", "status": "working", "actions": [
+                {"type": "click", "text": "Tiếp tục ➜"}]},
+            lambda t: {"thought": "xong", "status": "done", "report": "ok", "actions": []}])
+        self.assertIn('ok: click text "Tiếp tục ➜"', ai.prompts[1])
+        self.assertIn("PAGE: Bài 2 - Kéo thả", ai.prompts[1])
+
     def test_blocked_keys(self):
         self.assertEqual(br.to_pw_key("ctrl+a"), "Control+a")
         self.assertEqual(br.to_pw_key("Enter"), "Enter")

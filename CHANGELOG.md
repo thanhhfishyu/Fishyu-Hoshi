@@ -1,5 +1,22 @@
 # Nhật ký thay đổi
 
+## 3.3.0 — Việc trên web luôn làm ngầm
+
+### Sửa lỗi
+- **Giao việc trên web mà trợ lý vẫn dùng chuột trên màn hình của bạn**: trình duyệt ngầm chỉ chạy khi việc được để
+  đúng chế độ "Trình duyệt ngầm", trong khi việc tạo mới mặc định là "Việc chung", trò chuyện đôi khi đề xuất "Việc
+  chung", còn nút **Tự học** luôn làm trên màn hình. Giờ app tự nhận ra việc trên web và chạy trong trình duyệt riêng:
+  - việc có địa chỉ trang (azota.vn/…, https://…), hoặc nhắc tới YouTube, Gmail, Google Form / Docs / Drive /
+    Classroom, Facebook, Shopee, Azota, Quizizz, OLM…, hoặc "trang web", "online", "tra cứu"…;
+  - việc nhắc tới app trên máy (Excel, Word, Zalo, Premiere, thư mục…) vẫn giữ cách làm cũ;
+  - **Tự học**: nếu vùng tự học đang là một trang trong Chrome / Edge / Cốc Cốc… của bạn, app đọc địa chỉ trang đó và
+    làm ngầm cùng trang trong trình duyệt riêng (lần đầu có thể cần đăng nhập lại ở trình duyệt của trợ lý).
+  - Mỗi lần chuyển đều có thông báo; tắt ở Cài đặt → Trình duyệt của trợ lý.
+
+### Mới
+- Trình duyệt ngầm: trợ lý bấm được theo **chữ hiện trên nút / link** (`{"type": "click", "text": "Nộp bài"}`) khi
+  phần tử không có trong danh sách — chính xác hơn đoán toạ độ trên ảnh.
+
 ## 3.2.0 — Cá voi Fishyu
 
 ### Mới

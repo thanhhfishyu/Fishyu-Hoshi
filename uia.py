@@ -286,3 +286,30 @@ def do_select(e: Element) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return False
+
+
+def looks_like_url(v: str) -> bool:
+    v = (v or "").strip()
+    return bool(v) and " " not in v and ("://" in v or ("." in v.split("/")[0] and len(v) > 3))
+
+
+def browser_url(hwnd: int) -> str:
+    """Địa chỉ trang đang mở trong cửa sổ trình duyệt (đọc ô địa chỉ của Chrome / Edge / Cốc Cốc / Firefox).
+    "" nếu không đọc được. Gọi trong luồng đã ThreadInit (hoặc luồng chính)."""
+    if not available() or not hwnd:
+        return ""
+    try:
+        win = _auto.ControlFromHandle(hwnd)
+        for i in range(1, 4):            # ô địa chỉ là ô nhập đầu tiên trên thanh công cụ
+            edit = win.EditControl(searchDepth=14, foundIndex=i)
+            if not edit.Exists(0.4, 0.1):
+                break
+            try:
+                v = edit.GetValuePattern().Value.strip()
+            except Exception:  # noqa: BLE001
+                continue
+            if looks_like_url(v):
+                return v if "://" in v else "https://" + v
+    except Exception:  # noqa: BLE001
+        pass
+    return ""

@@ -77,8 +77,12 @@ class WebExecutor:
         if e is not None:
             x, y = e.center
             return x, y, e
+        if (a.get(kx) is None or a.get(ky) is None) and kid == "id" and str(a.get("text") or "").strip() \
+                and str(a.get("type", "")).lower() not in ("type", "set_text", "fill"):
+            x, y = self.s.call(self._w_find_text, str(a["text"]).strip())
+            return x, y, None
         if a.get(kx) is None or a.get(ky) is None:
-            raise ValueError("cần id phần tử hoặc toạ độ x, y")
+            raise ValueError("cần id phần tử, chữ trên nút (text) hoặc toạ độ x, y")
         x, y = self.to_css(a[kx], a[ky])
         return x, y, None
 
@@ -95,6 +99,27 @@ class WebExecutor:
             note = ""
         page.mouse.click(x, y, button=button, click_count=count)
         return note
+
+    def _w_find_text(self, text: str) -> tuple[float, float]:
+        """Tâm của nút / link / chữ đang hiện có nội dung `text` (khi phần tử không có trong danh sách)."""
+        page = self.s._active()
+        w, h = self._size()
+        for fr, _ox, _oy in self.s._frames(page):
+            for loc in (fr.get_by_role("button", name=text), fr.get_by_role("link", name=text),
+                        fr.get_by_text(text, exact=True), fr.get_by_text(text)):
+                try:
+                    n = min(loc.count(), 8)
+                except Exception:  # noqa: BLE001
+                    continue
+                for i in range(n):
+                    try:
+                        box = loc.nth(i).bounding_box(timeout=1500)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if box and box["width"] > 1 and 0 <= box["y"] + box["height"] / 2 <= h and \
+                            0 <= box["x"] + box["width"] / 2 <= w:
+                        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        raise ValueError(f'không thấy chữ "{text[:60]}" trên phần trang đang hiện — cuộn hoặc dùng id')
 
     def _w_fill(self, e, text: str, submit: bool) -> str:
         page = self.s._active()
@@ -197,7 +222,8 @@ class WebExecutor:
             note = call(self._w_click, e, x, y, "right" if t == "right_click" else "left",
                         2 if t == "double_click" else 1)
             self.marks.append(("click", x, y))
-            what = f'[{e.id}] {e.kind} "{e.name[:40]}"' if e else f"({a.get('x')},{a.get('y')})"
+            what = (f'[{e.id}] {e.kind} "{e.name[:40]}"' if e else f'text "{a["text"][:40]}"'
+                    if a.get("text") and a.get("x") is None else f"({a.get('x')},{a.get('y')})")
             out = f"{t} {what} {a.get('label', '') if not e else ''}".strip() + (f" {note}" if note else "")
         elif t in ("type", "set_text", "fill"):
             text = str(a.get("text", ""))
