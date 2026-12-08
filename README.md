@@ -3,6 +3,7 @@
 <h1 align="center">Fishyu Hoshi</h1>
 
 <p align="center">
+  DỰ ÁN ĐANG TRONG QUÁ TRÌNH PHÁT TRIỂN/ PROJECT IN DEVELOPMENT!!!
   Trợ lý AI trên Windows: làm việc thay bạn trên màn hình, trong trình duyệt hoặc trên file,
   và là một chú cá voi nhỏ luôn ở cạnh nhắc bạn nghỉ ngơi.
 </p>
