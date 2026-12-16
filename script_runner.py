@@ -48,6 +48,8 @@ def main(argv) -> int:
         code = 1
     finally:
         f.flush()
+        sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+        f.close()
     return code
 
 
