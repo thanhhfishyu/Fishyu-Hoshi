@@ -9,8 +9,9 @@ from config import APP_VERSION, REPO
 
 
 def _ver(tag: str) -> tuple[int, ...]:
-    nums = re.findall(r"\d+", tag or "")
-    return tuple(int(n) for n in nums[:3]) or (0,)
+    """Ba số đầu của phiên bản; thiếu số nào thì coi là 0, nên "v3.3" và "3.3.0" là một."""
+    nums = [int(n) for n in re.findall(r"\d+", tag or "")[:3]]
+    return tuple((nums + [0, 0, 0])[:3])
 
 
 def is_newer(tag: str, current: str = APP_VERSION) -> bool:
