@@ -192,6 +192,16 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(updates.is_newer("v2.0.0", "2.1.0"))
         self.assertFalse(updates.is_newer("", "2.1.0"))
 
+    def test_version_compare_missing_parts(self):
+        # thẻ ghi thiếu số cuối vẫn là cùng một bản
+        self.assertFalse(updates.is_newer("v3.3.0", "3.3"))
+        self.assertFalse(updates.is_newer("v3.3", "3.3.0"))
+        self.assertTrue(updates.is_newer("v3.4", "3.3.0"))
+        self.assertTrue(updates.is_newer("v4", "3.9.9"))
+        # chữ đi kèm (vd. bản thử) không làm lệch phép so sánh
+        self.assertFalse(updates.is_newer("v3.3.0-beta", "3.3.0"))
+        self.assertTrue(updates.is_newer("Fishyu Hoshi 3.3.1", "3.3.0"))
+
 
 if __name__ == "__main__":
     unittest.main()
