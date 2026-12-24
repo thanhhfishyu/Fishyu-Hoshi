@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 
@@ -24,7 +25,8 @@ def site_key(process: str, title: str) -> str:
     """Khoá ghi nhớ: tên chương trình; với trình duyệt thêm tên trang (thường nằm ngay trước tên trình duyệt)."""
     proc = (process or "?").lower()
     if proc in BROWSERS:
-        parts = [p.strip() for p in (title or "").split(" - ") if p.strip()]
+        # Chrome/Edge ngăn bằng " - ", Firefox bằng " — " (gạch dài), vài trình duyệt dùng " – "
+        parts = [p.strip() for p in re.split(r" [-\u2013\u2014] ", title or "") if p.strip()]
         site = parts[-2] if len(parts) >= 2 else ""
         return f"{proc}|{site[:40].lower()}"
     return proc

@@ -173,6 +173,13 @@ class DragRetryTests(unittest.TestCase):
         self.assertEqual(dragmem.site_key("chrome.exe", "Bài 3 - Azota - Google Chrome"), "chrome.exe|azota")
         self.assertEqual(dragmem.site_key("EXCEL.EXE", "Book1 - Excel"), "excel.exe")
 
+    def test_site_key_firefox_dash(self):
+        # Firefox ngăn tên trang bằng gạch dài, nên mỗi trang vẫn có khoá riêng
+        self.assertEqual(dragmem.site_key("firefox.exe", "Bài 3 - Azota \u2014 Mozilla Firefox"), "firefox.exe|azota")
+        self.assertEqual(dragmem.site_key("firefox.exe", "Bài 3 \u2013 Azota \u2013 Firefox"), "firefox.exe|azota")
+        # gạch nối trong tên trang (không có dấu cách hai bên) không bị tách
+        self.assertEqual(dragmem.site_key("chrome.exe", "Đề thi - Quizizz-Pro - Google Chrome"), "chrome.exe|quizizz-pro")
+
 
 class ImageMarkTests(unittest.TestCase):
     def test_marks_and_tags_drawn_and_scaled(self):
